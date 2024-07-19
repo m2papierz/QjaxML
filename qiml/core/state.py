@@ -1,0 +1,570 @@
+"""
+Module providing classes for handling quantum, calssical and hybrid
+models parameters.
+"""
+from collections import OrderedDict
+from typing import Union
+from typing import Any
+
+import jax
+import jax.numpy as jnp
+
+import optax
+from optax import OptState
+from optax import GradientTransformation
+
+from flax.core import FrozenDict
+from flax.struct import field
+from flax.struct import PyTreeNode
+from flax.core import FrozenDict
+from flax.linen.fp8_ops import OVERWRITE_WITH_GRADIENT as OWG
+
+from qiml.core.model import ClassicalModel
+from qiml.core.model import QuantumModel
+from qiml.core.model import HybridModel
+from qiml.constants import ModelType
+
+
+class ClassicalModelState(PyTreeNode):
+    """
+    Represents the state of a classical model. Handles gradients
+    application and storing of ClassicalModel parameters.
+
+    Attributes
+    ----------
+    model_type : ModelType
+        The type of model, fixed to 'CLASSICAL'.
+    step : Union[int, jax.Array]
+        Current training step.
+    random_seed : Union[int, jax.Array]
+        Random seed for reproducibility.
+    c_module : ClassicalModel
+        The classical model module.
+    c_params : FrozenDict[str, Any]
+        Parameters of the classical model.
+    batch_stats : FrozenDict[str, Any]
+        Batch statictics for bathc normalization.
+    c_optimizer : GradientTransformation
+        Optimizer for classical model parameters.
+    c_opt_state : OptState
+        Optimizer state.
+    """
+    model_type: ModelType
+    step: Union[int, jax.Array]
+    random_seed: Union[int, jax.Array]
+    c_module: ClassicalModel = field(pytree_node=False)
+    c_params: FrozenDict[str, Any] = field(pytree_node=True)
+    batch_stats: FrozenDict[str, Any] = field(pytree_node=True)
+    c_optimizer: GradientTransformation = field(pytree_node=False)
+    c_opt_state: OptState = field(pytree_node=True)
+
+    @property
+    def num_parameters(self):
+        """
+        Return the number of trainable classical model parameters.
+        """
+        return sum(x.size for x in jax.tree.leaves(self.c_params))
+
+    @staticmethod
+    def init_parameters(
+        c_module: ClassicalModel,
+        random_seed: int
+    ) -> tuple[FrozenDict[str, Any]]:
+        """
+        Initializes classical model parameters and batch statistics.
+
+        Parameters:
+        -----------
+        c_module : ClassicalModel
+            Module containing the classical model.
+        random_seed : int
+            Random seed for reproducibility.
+
+        Returns:
+        --------
+        tuple[FrozenDict[str, Any]]
+            Tuple containing initialized parameters and batch statistics.
+        """
+        inp_rng, init_rng = jax.random.split(
+            jax.random.PRNGKey(seed=random_seed), num=2)
+
+        aux_inp = jax.random.normal(
+            inp_rng, shape=c_module.params_shape, dtype=jnp.float32)
+
+        if c_module.batch_norm:
+            variables = c_module.module.init(
+                init_rng, aux_inp, train=False)
+            params, batch_stats = (
+                variables['params'], variables['batch_stats'])
+        else:
+            variables = c_module.module.init(init_rng, aux_inp)
+            params, batch_stats = variables['params'], None
+
+        params = params['params'] if OWG in params else params
+
+        return params, batch_stats
+
+    @classmethod
+    def create(
+        cls, *,
+        c_module: ClassicalModel,
+        c_optimizer: GradientTransformation
+    ):
+        """
+        Creates a new instance of ClassicalModelState.
+
+        Parameters:
+        -----------
+        c_module : ClassicalModel
+            Module containing the classical model.
+        c_optimizer : GradientTransformation
+            Optimizer for classical model parameters.
+
+        Returns:
+        --------
+        ClassicalModelState
+            Initialized instance of ClassicalModelState.
+        """
+        random_seed = 0
+
+        # Initiate the parameters
+        c_params, batch_stats = cls._init_parameters(
+            c_module=c_module,
+            random_seed=random_seed)
+
+        # Initiate the classical parameters optimizer
+        c_opt_state = c_optimizer.init(c_params)
+
+        # Return the initialized model state instance
+        return cls(
+            model_type=ModelType.CLASSICAL,
+            step=0,
+            random_seed=random_seed,
+            c_module=c_module,
+            c_params=c_params,
+            batch_stats=batch_stats,
+            c_optimizer=c_optimizer,
+            c_opt_state=c_opt_state
+        )
+
+    def sample_parameters(self):
+        """
+        Samples new classical model parameters.
+
+        Returns:
+        --------
+        ClassicalModelState
+            Updated ClassicalModelState instance with sampled
+            classical parameters.
+        """
+        random_seed = self.random_seed + 1
+
+        new_params, _ = self.init_parameters(
+            c_module=self.c_module, random_seed=random_seed)
+
+        return self.replace(
+            c_params=new_params,
+            random_seed=random_seed
+        )
+
+    def apply_gradients(
+        self,
+        grads: FrozenDict[str, Any]
+    ):
+        """
+        Applies gradients to update classical model parameters.
+
+        Parameters:
+        -----------
+        grads : FrozenDict[str, Any]
+            Gradient dictionary for classical model.
+
+        Returns:
+        --------
+        ClassicalModelState
+            Updated ClassicalModelState instance with applied gradients.
+        """
+        if OWG in grads:
+            grads_with_opt = grads['params']
+            params_with_opt = self.c_params['params']
+        else:
+            grads_with_opt = grads
+            params_with_opt = self.c_params
+
+        updates, new_opt_state = self.c_optimizer.update(
+            grads_with_opt, self.c_opt_state, params_with_opt)
+
+        params_with_opt = optax.apply_updates(
+            params_with_opt, updates)
+
+        if OWG in grads:
+            new_params = {'params': params_with_opt, OWG: grads[OWG]}
+        else:
+            new_params = params_with_opt
+
+        return self.replace(
+            step=self.step + 1,
+            c_params=new_params,
+            c_opt_state=new_opt_state
+        )
+
+
+class QuantumModelState(PyTreeNode):
+    """
+    Represents the state of a quantum model. Handles gradients
+    application and storing of QuantumModel parameters.
+
+    Attributes
+    ----------
+    model_type : ModelType
+        The type of model, fixed to 'QUANTUM'.
+    step : Union[int, jax.Array]
+        Current training step.
+    random_seed : Union[int, jax.Array]
+        Random seed for reproducibility.
+    q_module : QuantumModel
+        The quantum model module.
+    q_params : jax.Array
+        Parameters of the quantum model.
+    q_optimizer : GradientTransformation
+        Optimizer for quantum model parameters.
+    q_opt_state : OptState
+        Optimizer state.
+    """
+    model_type: ModelType
+    step: Union[int, jax.Array]
+    random_seed: Union[int, jax.Array]
+    q_module: QuantumModel = field(pytree_node=False)
+    q_params: jax.Array = field(pytree_node=True)
+    q_optimizer: GradientTransformation = field(pytree_node=False)
+    q_opt_state: OptState = field(pytree_node=True)
+
+    @property
+    def num_parameters(self):
+        """
+        Return the number of quantum model parameters.
+        """
+        return len(self.q_params.ravel())
+
+    @staticmethod
+    def init_parameters(
+        q_module: QuantumModel,
+        random_seed: int
+    ) -> jax.Array:
+        """
+        Initializes quantum model parameters.
+
+        Parameters:
+        -----------
+        q_module : QuantumModel
+            Module containing the quantum model.
+        random_seed : int
+            Random seed for reproducibility.
+
+        Returns:
+        --------
+        jax.Array
+            Initialized quantum model parameters.
+        """
+        init_rng = jax.random.PRNGKey(random_seed)
+
+        q_params = 0.1 * jax.random.normal(
+            init_rng, shape=q_module.params_shape, dtype=jnp.float32)
+
+        return q_params
+
+    @classmethod
+    def create(
+        cls, *,
+        q_module: QuantumModel,
+        q_optimizer: GradientTransformation
+    ):
+        """
+        Creates a new instance of QuantumModelState.
+
+        Parameters:
+        -----------
+        q_module : QuantumModel
+            Module containing the quantum model.
+        q_optimizer : GradientTransformation
+            Optimizer for quantum model parameters.
+
+        Returns:
+        --------
+        QuantumModelState
+            Initialized instance of QuantumModelState.
+        """
+        random_seed = 0
+
+        # Initialize the parameters
+        q_params = cls._init_parameters(
+            q_module=q_module,
+            random_seed=random_seed)
+
+        # Initiate the quantum parameters optimizer
+        q_opt_state = q_optimizer.init(q_params)
+
+        # Return the initialized model state instance
+        return cls(
+            model_type=ModelType.QUANTUM,
+            step=0,
+            random_seed=random_seed,
+            q_module=q_module,
+            q_params=q_params,
+            q_optimizer=q_optimizer,
+            q_opt_state=q_opt_state
+        )
+
+    def sample_parameters(self):
+        """
+        Samples new quantum model parameters.
+
+        Returns:
+        --------
+        QuantumModelState
+            Updated QuantumModelState instance with sampled
+            quantum parameters.
+        """
+        random_seed = self.random_seed + 1
+
+        new_params = self.init_parameters(
+            q_module=self.q_module, random_seed=random_seed)
+
+        return self.replace(
+            q_params=new_params,
+            random_seed=random_seed
+        )
+
+    def apply_gradients(
+        self,
+        grads: jax.Array
+    ):
+        """
+        Applies gradients to update quantum model parameters.
+
+        Parameters:
+        -----------
+        grads : jax.Array
+            Gradient array for quantum model.
+
+        Returns:
+        --------
+        QuantumModelState
+            Updated QuantumModelState instance with applied gradients.
+        """
+        updates, new_opt_state = self.q_optimizer.update(
+            grads, self.q_opt_state, self.q_params)
+
+        new_params = optax.apply_updates(
+            self.q_params, updates)
+
+        return self.replace(
+            step=self.step + 1,
+            q_params=new_params,
+            q_opt_state=new_opt_state
+        )
+
+
+class HybridModelState(PyTreeNode):
+    """
+    Represents the state of a hybrid model. Handles gradients
+    application and storing of HybridModel parameters.
+
+    Attributes
+    ----------
+    model_type : ModelType
+        The type of model, fixed to 'HYBRID'.
+    step : Union[int, jax.Array]
+        Current training step.
+    random_seed : Union[int, jax.Array]
+        Random seed for reproducibility.
+    h_module : HybridModel
+        The hybrid model module.
+    c_params : OrderedDict
+        Parameters of the classical model.
+    q_params : OrderedDict
+        Parameters of the quantum model.
+    c_optimizer : GradientTransformation
+        Optimizer for classical model parameters.
+    q_optimizer : GradientTransformation
+        Optimizer for quantum model parameters.
+    c_opt_state : OptState
+        Classical optimizer state.
+    q_opt_state : OptState
+        Quantum optimizer state.
+    """
+    model_type: ModelType
+    step: Union[int, jax.Array]
+    random_seed: Union[int, jax.Array]
+    h_module: HybridModel = field(pytree_node=False)
+    c_params: OrderedDict = field(pytree_node=True)
+    q_params: OrderedDict = field(pytree_node=True)
+    c_optimizer: GradientTransformation = field(pytree_node=False)
+    q_optimizer: GradientTransformation = field(pytree_node=False)
+    c_opt_state: OptState = field(pytree_node=True)
+    q_opt_state: OptState = field(pytree_node=True)
+
+    @property
+    def num_parameters(self) -> int:
+        """
+        Return the number of trainable classical model parameters.
+        """
+        num_c_params = 0
+        num_q_params = 0
+
+        for _, val in self.c_params:
+            num_c_params += sum(
+                x.size for x in jax.tree.leaves(val))
+
+        for _, val in self.q_params:
+            num_q_params += len(val.ravel())
+
+        return num_c_params + num_q_params
+
+    @staticmethod
+    def _init_parameters(
+        h_module: HybridModel,
+        random_seed: int
+    ) -> tuple[OrderedDict]:
+        """
+        Initializes hybrid model parameters.
+
+        Parameters:
+        -----------
+        h_module : HybridModel
+            Module containing the quantum model.
+        random_seed : int
+            Random seed for reproducibility.
+
+        Returns:
+        --------
+        tuple[OrderedDict]
+            Initialized parameters for all model components.
+        """
+        q_idx, c_idx = 0, 0
+
+        c_params = OrderedDict()
+        q_params = OrderedDict()
+        for m in h_module.components:
+            if isinstance(m, ClassicalModel):
+                params, batch_stats = ClassicalModelState.init_parameters(
+                    c_module=m, random_seed=random_seed)
+                c_params[f"{ModelType.CLASSICAL}_{c_idx}"] = [
+                    params, batch_stats]
+                random_seed += 1
+                c_idx += 1
+
+            if isinstance(m, QuantumModel):
+                params = QuantumModelState.init_parameters(
+                    q_module=m, random_seed=random_seed)
+                q_params[f"{ModelType.QUANTUM}_{q_idx}"] = params
+                random_seed += 1
+                q_idx += 1
+
+        return c_params, q_params, random_seed
+
+    @classmethod
+    def create(
+        cls, *,
+        hybrid_module: HybridModel,
+        c_optimizer: GradientTransformation,
+        q_optimizer: GradientTransformation
+    ):
+        """
+        Creates a new instance of HybridModelState.
+
+        Parameters:
+        -----------
+        hybrid_module : HybridModel
+            Module containing the quantum model.
+        c_optimizer : GradientTransformation
+            Optimizer for classical model parameters.
+        q_optimizer : GradientTransformation
+            Optimizer for quantum model parameters.
+
+        Returns:
+        --------
+        HybridModelState
+            Initialized instance of HybridModelState.
+        """
+        # Initialize the parameters
+        c_params, q_params, random_seed = cls._init_parameters(
+            h_module=hybrid_module, random_seed=0)
+
+        # Initiate the parameters optimizers
+        c_opt_state = c_optimizer.init(c_params)
+        q_opt_state = q_optimizer.init(q_params)
+
+        # Return the initialized model state instance
+        return cls(
+            model_type=ModelType.HYBRID,
+            step=0,
+            random_seed=random_seed,
+            h_module=hybrid_module,
+            c_params=c_params,
+            q_params=q_params,
+            c_optimizer=c_optimizer,
+            q_optimizer=q_optimizer,
+            c_opt_state=c_opt_state,
+            q_opt_state=q_opt_state
+        )
+
+    def sample_parameters(self):
+        """
+        Samples new hybrid model parameters.
+
+        Returns:
+        --------
+        HybridModelState
+            Updated HybridModelState instance with sampled parameters.
+        """
+        random_seed = self.random_seed + 1
+
+        c_params, q_params, random_seed = self._init_parameters(
+            h_module=self.h_module, random_seed=random_seed)
+
+        return self.replace(
+            c_params=c_params,
+            q_params=q_params,
+            random_seed=random_seed
+        )
+
+    def apply_gradients(
+        self,
+        c_grads: OrderedDict,
+        q_grads: OrderedDict
+    ):
+        """
+        Applies gradients to update hybrid model parameters.
+
+        Parameters:
+        -----------
+        c_grads : jax.Array
+            Gradient array for classical models.
+        q_grads : jax.Array
+            Gradient array for quantum models.
+
+        Returns:
+        --------
+        HybridModelState
+            Updated HybridModelState instance with applied gradients.
+        """
+        # Apply classical gradients
+        updates, new_c_opt_state = self.c_optimizer.update(
+            c_grads, self.c_opt_state, self.c_params)
+        new_c_params = optax.apply_updates(
+            self.c_params, updates)
+
+        # Apply quantum gradients
+        updates, new_q_opt_state = self.q_optimizer.update(
+            q_grads, self.q_opt_state, self.q_params)
+        new_q_params = optax.apply_updates(
+            self.q_params, updates)
+
+        return self.replace(
+            step=self.step + 1,
+            c_params=new_c_params,
+            q_params=new_q_params,
+            c_opt_state=new_c_opt_state,
+            q_opt_state=new_q_opt_state
+        )
