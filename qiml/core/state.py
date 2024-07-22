@@ -97,7 +97,8 @@ class ClassicalModelState(PyTreeNode):
             params, batch_stats = (
                 variables['params'], variables['batch_stats'])
         else:
-            variables = c_module.module.init(init_rng, aux_inp)
+            variables = c_module.module.init(
+                init_rng, aux_inp, train=False)
             params, batch_stats = variables['params'], None
 
         params = params['params'] if OWG in params else params
@@ -128,7 +129,7 @@ class ClassicalModelState(PyTreeNode):
         random_seed = 0
 
         # Initiate the parameters
-        c_params, batch_stats = cls._init_parameters(
+        c_params, batch_stats = cls.init_parameters(
             c_module=c_module,
             random_seed=random_seed)
 
@@ -297,7 +298,7 @@ class QuantumModelState(PyTreeNode):
         random_seed = 0
 
         # Initialize the parameters
-        q_params = cls._init_parameters(
+        q_params = cls.init_parameters(
             q_module=q_module,
             random_seed=random_seed)
 
@@ -398,6 +399,7 @@ class HybridModelState(PyTreeNode):
     random_seed: Union[int, jax.Array]
     h_module: HybridModel = field(pytree_node=False)
     c_params: OrderedDict = field(pytree_node=True)
+    batch_stats: OrderedDict = field(pytree_node=True)
     q_params: OrderedDict = field(pytree_node=True)
     c_optimizer: GradientTransformation = field(pytree_node=False)
     q_optimizer: GradientTransformation = field(pytree_node=False)
@@ -444,13 +446,14 @@ class HybridModelState(PyTreeNode):
         q_idx, c_idx = 0, 0
 
         c_params = OrderedDict()
+        batch_stats = OrderedDict()
         q_params = OrderedDict()
         for m in h_module.components:
             if isinstance(m, ClassicalModel):
-                params, batch_stats = ClassicalModelState.init_parameters(
+                params, stats = ClassicalModelState.init_parameters(
                     c_module=m, random_seed=random_seed)
-                c_params[f"{ModelType.CLASSICAL}_{c_idx}"] = [
-                    params, batch_stats]
+                c_params[f"{ModelType.CLASSICAL}_{c_idx}"] = params
+                batch_stats[f"{ModelType.CLASSICAL}_{c_idx}"] = stats
                 random_seed += 1
                 c_idx += 1
 
@@ -461,7 +464,7 @@ class HybridModelState(PyTreeNode):
                 random_seed += 1
                 q_idx += 1
 
-        return c_params, q_params, random_seed
+        return c_params, batch_stats, q_params, random_seed
 
     @classmethod
     def create(
@@ -488,7 +491,12 @@ class HybridModelState(PyTreeNode):
             Initialized instance of HybridModelState.
         """
         # Initialize the parameters
-        c_params, q_params, random_seed = cls._init_parameters(
+        (
+            c_params,
+            batch_stats,
+            q_params,
+            random_seed
+        ) = cls._init_parameters(
             h_module=hybrid_module, random_seed=0)
 
         # Initiate the parameters optimizers
@@ -502,6 +510,7 @@ class HybridModelState(PyTreeNode):
             random_seed=random_seed,
             h_module=hybrid_module,
             c_params=c_params,
+            batch_stats=batch_stats,
             q_params=q_params,
             c_optimizer=c_optimizer,
             q_optimizer=q_optimizer,
@@ -520,11 +529,17 @@ class HybridModelState(PyTreeNode):
         """
         random_seed = self.random_seed + 1
 
-        c_params, q_params, random_seed = self._init_parameters(
+        (
+            c_params,
+            batch_stats,
+            q_params,
+            random_seed
+        ) = self._init_parameters(
             h_module=self.h_module, random_seed=random_seed)
 
         return self.replace(
             c_params=c_params,
+            batch_stats=batch_stats,
             q_params=q_params,
             random_seed=random_seed
         )
