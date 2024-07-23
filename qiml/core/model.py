@@ -2,6 +2,7 @@
 Module providing classes representing classical, quantum and
 hybrid models.
 """
+from abc import abstractmethod
 from collections import OrderedDict
 from collections.abc import Callable
 
@@ -21,7 +22,19 @@ from qiml.qml.circ.data_encoding import AmplitudeEmbedding
 from qiml.constants import ModelType
 
 
-class ClassicalModel:
+class Model:
+    @abstractmethod
+    def forward_pass(self, *args, **kwargs):
+        raise NotImplementedError
+
+    def save(self):
+        pass
+
+    def load(self):
+        pass
+
+
+class ClassicalModel(Model):
     """
     Represents a classical neural network model.
 
@@ -40,6 +53,8 @@ class ClassicalModel:
         flax_module: flax.linen.Module,
         batch_norm: bool
     ) -> None:
+        super().__init__()
+
         self.module = flax_module
         self.batch_norm = batch_norm
         self.params_shape = self._set_params_shape(
@@ -72,9 +87,9 @@ class ClassicalModel:
 
     def forward_pass(
         self,
-        x: jax.Array,
         c_params: FrozenDict[str, Any],
         batch_stats: FrozenDict[str, Any],
+        x: jax.Array,
         training: bool
     ) -> tuple[jax.Array, Union[dict[str, jax.Array], None]]:
         """
@@ -82,12 +97,12 @@ class ClassicalModel:
 
         Parameters
         ----------
-        x : jax.Array
-            Input array to the model.
         c_params : FrozenDict[str, Any]
             Parameters of the classical model.
         batch_stats : FrozenDict[str, Any]
             Batch normalization statistics.
+        x : jax.Array
+            Input array to the model.
         training : bool
             Indicates whether the model is in training mode.
 
@@ -108,56 +123,27 @@ class ClassicalModel:
                     {'params': c_params, 'batch_stats': batch_stats},
                     x, train=training, mutable=False)
         else:
-            c_out = self.module.apply({'params': c_params}, x)
+            c_out = self.module.apply(
+                {'params': c_params}, x, train=training)
 
         return jax.numpy.array(c_out), updates
 
-    def _compute_loss(
+    def __call__(
         self,
-        x: jax.Array,
-        y: jax.Array,
         c_params: FrozenDict[str, Any],
         batch_stats: FrozenDict[str, Any],
-        loss_fn: Any
+        x: jax.Array,
+        training: bool
     ):
-        logits, updates = self.forward_pass(
-            x=x,
+        return self.forward_pass(
             c_params=c_params,
             batch_stats=batch_stats,
-            training=True
+            x=x,
+            training=training
         )
 
-        loss = loss_fn(logits, y).mean()
 
-        return loss, updates
-
-    def backward_pass(
-        self,
-        model_state,
-        x: jax.Array,
-        y: jax.Array,
-        loss_fn: Any
-    ) -> dict[str, Any]:
-        # Define the gradients computation function
-        grad_fn = jax.value_and_grad(
-            self._compute_loss, argnums=0, has_aux=True)
-
-        # Compute gradients and the loss value for the batch of data
-        (loss, updates), grads = grad_fn(
-            x=x, y=y,
-            c_params=model_state.c_params,
-            batch_stats=model_state.batch_stats,
-            loss_fn=loss_fn
-        )
-
-        return {
-            "loss": loss,
-            "updates": updates,
-            "grads": grads
-        }
-
-
-class QuantumModel:
+class QuantumModel(Model):
     """
     Represents a quantum model with configurable properties and methods for
     constructing and simulating quantum circuits.
@@ -189,6 +175,8 @@ class QuantumModel:
         num_measurements: Optional[int] = 1,
         data_reuploading: Optional[bool] = False
     ):
+        super().__init__()
+
         # Validate measurement operation
         if not self._is_valid_measurement_op(measurement_op):
             raise ValueError()
@@ -312,8 +300,8 @@ class QuantumModel:
 
     def forward_pass(
         self,
-        x: jax.Array,
         q_params: jax.Array,
+        x: jax.Array,
         return_probs: Optional[bool] = False
     ) -> jax.Array:
         """
@@ -321,10 +309,10 @@ class QuantumModel:
 
         Parameters
         ----------
-        x : jax.Array
-            Input data to the quantum model.
         q_params : jax.Array
             Parameters for the quantum circuit.
+        x : jax.Array
+            Input data to the quantum model.
         return_probs : Optional[bool], by default False
             Whether to return probabilities instead of expectation values.
 
@@ -334,7 +322,7 @@ class QuantumModel:
             Output of the quantum model.
         """
         dev = qml.device(
-            name="default.qubit.jax", wires=self._num_qubits)
+            name="default.qubit", wires=self._num_qubits)
 
         @qml.qnode(device=dev, interface="jax")
         def _q_node():
@@ -351,43 +339,20 @@ class QuantumModel:
 
         return jnp.array(_q_node()).T
 
-    def _compute_loss(
+    def __call__(
         self,
-        x: jax.Array,
-        y: jax.Array,
         q_params: jax.Array,
-        loss_fn: Any
-    ):
-        logits = self.forward_pass(
-            x=x,
-            q_params=q_params,
-            return_probs=False
-        )
-
-        return loss_fn(logits, y).mean()
-
-    def backward_pass(
-        self,
-        model_state,
         x: jax.Array,
-        y: jax.Array,
-        loss_fn: Any
+        return_probs: Optional[bool] = False
     ):
-        # Define the gradients computation function
-        grad_fn = jax.value_and_grad(
-            self._compute_loss, argnums=0, has_aux=True)
-
-        # Compute gradients and the loss value for the batch of data
-        loss, grads = grad_fn(
-            x=x, y=y,
-            q_params=model_state.q_params,
-            loss_fn=loss_fn
+        return self.forward_pass(
+            q_params=q_params,
+            x=x,
+            return_probs=return_probs
         )
 
-        return {"loss": loss, "grads": grads}
 
-
-class HybridModel:
+class HybridModel(Model):
     """
     Represents a hybrid model composed of both quantum and
     classical components.
@@ -402,6 +367,9 @@ class HybridModel:
         self,
         components: list[Union[QuantumModel, ClassicalModel]]
     ):
+        super().__init__()
+
+        self.batch_norm = None
         self.components = self._validate_components(
             components=components)
 
@@ -437,6 +405,7 @@ class HybridModel:
                 has_quantum = True
             elif isinstance(component, ClassicalModel):
                 has_classical = True
+                self.batch_norm = component.batch_norm
 
             if has_quantum and has_classical:
                 break
@@ -453,9 +422,10 @@ class HybridModel:
 
     def forward_pass(
         self,
-        x: jax.Array,
         c_params: OrderedDict,
         q_params: OrderedDict,
+        batch_stats: OrderedDict,
+        x: jax.Array,
         c_training: bool = False,
         q_return_probs: bool = False
     ) -> tuple[jax.Array, OrderedDict]:
@@ -464,12 +434,14 @@ class HybridModel:
 
         Parameters
         ----------
-        x : jax.Array
-            Input data to the hybrid model.
         c_params : OrderedDict
             Parameters for the classical components in the hybrid model.
         q_params : OrderedDict
             Parameters for the quantum components in the hybrid model.
+        batch_stats : OrderedDict
+            Batch normalization statistics for the classical component.
+        x : jax.Array
+            Input data to the hybrid model.
         c_training : bool, optional
             Whether the classical components are in training
             mode, by default False.
@@ -491,19 +463,23 @@ class HybridModel:
             # Run the forward pass for the classical model
             if isinstance(m, ClassicalModel):
                 # Unpack the classical parameters
-                params, batch_stats = c_params[
+                params = c_params[
+                    f"{ModelType.CLASSICAL}_{c_count}"]
+                stats = batch_stats[
                     f"{ModelType.CLASSICAL}_{c_count}"]
 
                 # Run the forward pass
                 output, updates = m.forward_pass(
                     x=output,
                     c_params=params,
-                    batch_stats=batch_stats,
+                    batch_stats=stats,
                     training=c_training)
 
                 # Store the updates per each classical model
-                c_updates[
-                    f"{ModelType.CLASSICAL}_{c_count}"] = updates
+                if c_training:
+                    stats_updates = updates["batch_stats"]
+                    c_updates[
+                        f"{ModelType.CLASSICAL}_{c_count}"] = stats_updates
                 c_count += 1
 
             # Run the forward pass for the quantum model
@@ -513,7 +489,7 @@ class HybridModel:
                     f"{ModelType.QUANTUM}_{q_count}"]
 
                 # Probabilities can only be returned in the last layer
-                if not (idx + 1) == len(self.components):
+                if idx + 1 < len(self.components):
                     q_return_probs = False
 
                 # Run the forward pass
@@ -528,48 +504,20 @@ class HybridModel:
 
         return output, c_updates
 
-    def _compute_loss(
+    def __call__(
         self,
-        x: jax.Array,
-        y: jax.Array,
         c_params: OrderedDict,
         q_params: OrderedDict,
-        loss_fn: Any
+        batch_stats: OrderedDict,
+        x: jax.Array,
+        c_training: bool = False,
+        q_return_probs: bool = False
     ):
-        logits, updates = self.forward_pass(
-            x=x,
+        return self.forward_pass(
             c_params=c_params,
             q_params=q_params,
-            c_training=True,
-            q_return_probs=False
+            batch_stats=batch_stats,
+            x=x,
+            c_training=c_training,
+            q_return_probs=q_return_probs
         )
-
-        loss = loss_fn(logits, y).mean()
-
-        return loss, updates
-
-    def backward_pass(
-        self,
-        model_state,
-        x: jax.Array,
-        y: jax.Array,
-        loss_fn: Any
-    ):
-        # Define the gradients computation function
-        grad_fn = jax.value_and_grad(
-            self._compute_loss, argnums=(0, 1), has_aux=True)
-
-        # Compute gradients and the loss value for the batch of data
-        (loss, updates), (c_grads, q_grads) = grad_fn(
-            x=x, y=y,
-            c_params=model_state.c_params,
-            q_params=model_state.q_params,
-            loss_fn=loss_fn
-        )
-
-        return {
-            "loss": loss,
-            "updates": updates,
-            "c_grads": c_grads,
-            "q_grads": q_grads
-        }
