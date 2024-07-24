@@ -16,13 +16,14 @@ import jax.numpy as jnp
 from flax.core import FrozenDict
 from jax.tree_util import register_pytree_node_class
 
-from qiml.constants import ModelType
+from qiml.common import ModelType
 from qiml.core.model import ClassicalModel
 from qiml.core.model import QuantumModel
 from qiml.core.model import HybridModel
 from qiml.core.state import ClassicalModelState
 from qiml.core.state import QuantumModelState
 from qiml.core.state import HybridModelState
+from qiml.training.loss_scale import LossScale
 from qiml.utils.dataloading import JaxDataloader
 
 Model = Union[ClassicalModel, QuantumModel, HybridModel]
@@ -30,8 +31,8 @@ ModelState = Union[ClassicalModelState, QuantumModelState, HybridModelState]
 
 # pylint: disable=E0202
 
-# TODO : Mixed-precision training
 # TODO : Add logging to the optimizer
+# TODO : Add checkpointing
 
 
 class OptimizerBase:
@@ -132,9 +133,7 @@ class OptimizerBase:
         )(batch_xs, batch_ys, model_state)
 
         # Compute the mean validation loss across all batches
-        val_loss = jnp.mean(val_losses)
-
-        return val_loss
+        return jnp.mean(val_losses)
 
     def fit(
         self,
@@ -158,6 +157,11 @@ class OptimizerBase:
                     batch_xs=xs_val,
                     batch_ys=ys_val
                 )
+
+                if self.model_state.loss_scale is not None:
+                    scaler = self.model_state.loss_scale
+                    train_loss = scaler.unscale(train_loss)
+                    val_loss = scaler.unscale(val_loss)
 
                 print(
                     f"Epoch {epoch + 1}/{epochs} - "
@@ -202,7 +206,8 @@ class _ClassicalOptimizer(OptimizerBase):
         batch_stats: FrozenDict[str, Any],
         batch_xs: jax.Array,
         batch_ys: jax.Array,
-        training: bool
+        training: bool,
+        loss_scale: LossScale
     ):
         logits, updates = self.model(
             c_params=c_params,
@@ -211,6 +216,9 @@ class _ClassicalOptimizer(OptimizerBase):
         )
 
         loss_val = self._loss_fn(logits, batch_ys).mean()
+
+        if loss_scale is not None:
+            loss_val = loss_scale.scale(loss_val)
 
         if training:
             return loss_val, updates
@@ -227,7 +235,8 @@ class _ClassicalOptimizer(OptimizerBase):
             batch_stats=model_state.batch_stats,
             batch_xs=batch_xs,
             batch_ys=batch_ys,
-            training=False
+            training=False,
+            loss_scale=model_state.loss_scale
         )
 
     def _backward_pass(
@@ -246,7 +255,8 @@ class _ClassicalOptimizer(OptimizerBase):
             batch_stats=model_state.batch_stats,
             batch_xs=batch_xs,
             batch_ys=batch_ys,
-            training=True
+            training=True,
+            loss_scale=model_state.loss_scale
         )
 
         return {
@@ -400,7 +410,8 @@ class _HybridOptimizer(OptimizerBase):
         batch_stats: OrderedDict,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
-        training: bool
+        training: bool,
+        loss_scale: LossScale
     ):
         logits, updates = self.model(
             c_params=c_params,
@@ -412,6 +423,9 @@ class _HybridOptimizer(OptimizerBase):
         )
 
         loss_val = self._loss_fn(logits, batch_ys).mean()
+
+        if loss_scale is not None:
+            loss_val = loss_scale.scale(loss_val)
 
         if training:
             return loss_val, updates
@@ -429,7 +443,8 @@ class _HybridOptimizer(OptimizerBase):
             q_params=model_state.q_params,
             batch_xs=batch_xs,
             batch_ys=batch_ys,
-            training=False
+            training=False,
+            loss_scale=model_state.loss_scale
         )
 
     def _backward_pass(
@@ -449,7 +464,8 @@ class _HybridOptimizer(OptimizerBase):
             batch_stats=model_state.batch_stats,
             batch_xs=batch_xs,
             batch_ys=batch_ys,
-            training=True
+            training=True,
+            loss_scale=model_state.loss_scale
         )
 
         return {
