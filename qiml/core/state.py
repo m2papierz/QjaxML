@@ -2,7 +2,6 @@
 Module providing classes for handling quantum, calssical and hybrid
 models parameters.
 """
-from collections import OrderedDict
 from typing import Union
 from typing import Any
 
@@ -23,6 +22,11 @@ from flax.linen.fp8_ops import OVERWRITE_WITH_GRADIENT as OWG
 from qiml.core.model import ClassicalModel
 from qiml.core.model import QuantumModel
 from qiml.core.model import HybridModel
+
+from qiml.core.h_parameters import ClassicalParams
+from qiml.core.h_parameters import BatchStats
+from qiml.core.h_parameters import QuantumParams
+
 from qiml.training.loss_scale import LossScale
 from qiml.common import ModelType
 from qiml.common import set_amp_policy
@@ -288,6 +292,7 @@ class QuantumModelState(PyTreeNode):
     q_params: jax.Array = field(pytree_node=True)
     q_optimizer: GradientTransformation = field(pytree_node=False)
     q_opt_state: OptState = field(pytree_node=True)
+    amp_policy: jmp.Policy = None
     loss_scale: LossScale = None
 
     @property
@@ -364,6 +369,7 @@ class QuantumModelState(PyTreeNode):
             q_params=q_params,
             q_optimizer=q_optimizer,
             q_opt_state=q_opt_state,
+            amp_policy=None,
             loss_scale=None
         )
 
@@ -432,10 +438,12 @@ class HybridModelState(PyTreeNode):
         Random seed for reproducibility.
     h_module : HybridModel
         The hybrid model module.
-    c_params : OrderedDict
-        Parameters of the classical model.
-    q_params : OrderedDict
-        Parameters of the quantum model.
+    c_params : ClassicalParams
+        Parameters of the classical components.
+    batch_stats : BatchStats
+        Batch statistics of the classical components.
+    q_params : QuantumParams
+        Parameters of the quantum components.
     c_optimizer : GradientTransformation
         Optimizer for classical model parameters.
     q_optimizer : GradientTransformation
@@ -453,9 +461,9 @@ class HybridModelState(PyTreeNode):
     step: Union[int, jax.Array]
     random_seed: Union[int, jax.Array]
     h_module: HybridModel = field(pytree_node=False)
-    c_params: OrderedDict = field(pytree_node=True)
-    batch_stats: OrderedDict = field(pytree_node=True)
-    q_params: OrderedDict = field(pytree_node=True)
+    c_params: ClassicalParams = field(pytree_node=True)
+    batch_stats: BatchStats = field(pytree_node=True)
+    q_params: QuantumParams = field(pytree_node=True)
     c_optimizer: GradientTransformation = field(pytree_node=False)
     q_optimizer: GradientTransformation = field(pytree_node=False)
     c_opt_state: OptState = field(pytree_node=True)
@@ -485,7 +493,7 @@ class HybridModelState(PyTreeNode):
         h_module: HybridModel,
         random_seed: int,
         amp_policy: jmp.Policy
-    ) -> tuple[OrderedDict]:
+    ) -> tuple[ClassicalParams, BatchStats, QuantumParams, int]:
         """
         Initializes hybrid model parameters.
 
@@ -500,14 +508,17 @@ class HybridModelState(PyTreeNode):
 
         Returns:
         --------
-        tuple[OrderedDict]
+        tuple[ClassicalParams, BatchStats, QuantumParams, int]
             Initialized parameters for all model components.
         """
         q_idx, c_idx = 0, 0
 
-        c_params = OrderedDict()
-        batch_stats = OrderedDict()
-        q_params = OrderedDict()
+        # Instantiate parameters dataclasses
+        c_params = ClassicalParams()
+        batch_stats = BatchStats()
+        q_params = QuantumParams()
+
+        # Iterate over module components and init parameters
         for m in h_module.components:
             if isinstance(m, ClassicalModel):
                 params, stats = ClassicalModelState.init_parameters(
@@ -624,17 +635,17 @@ class HybridModelState(PyTreeNode):
 
     def apply_gradients(
         self,
-        c_grads: OrderedDict,
-        q_grads: OrderedDict
+        c_grads: ClassicalParams,
+        q_grads: QuantumParams
     ) -> "HybridModelState":
         """
         Applies gradients to update hybrid model parameters.
 
         Parameters:
         -----------
-        c_grads : jax.Array
+        c_grads : ClassicalParams
             Gradient array for classical models.
-        q_grads : jax.Array
+        q_grads : QuantumParams
             Gradient array for quantum models.
 
         Returns:
@@ -677,3 +688,6 @@ class HybridModelState(PyTreeNode):
             q_opt_state=new_q_opt_state,
             loss_scale=loss_scale
         )
+
+
+ModelState = Union[QuantumModelState, ClassicalModelState, HybridModelState]
