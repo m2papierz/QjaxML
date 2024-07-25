@@ -25,13 +25,13 @@ from qiml.core.state import QuantumModelState
 from qiml.core.state import HybridModelState
 from qiml.training.loss_scale import LossScale
 from qiml.utils.dataloading import JaxDataloader
+from qiml.utils.logging import Logger
 
 Model = Union[ClassicalModel, QuantumModel, HybridModel]
 ModelState = Union[ClassicalModelState, QuantumModelState, HybridModelState]
 
 # pylint: disable=E0202
 
-# TODO : Add logging to the optimizer
 # TODO : Add checkpointing
 
 
@@ -43,6 +43,7 @@ class OptimizerBase:
         train_dataloader: JaxDataloader,
         val_dataloader: JaxDataloader,
         loss_fn: Callable,
+        logger: Logger,
         device: jaxlib.xla_extension.Device,
         jitted: bool
     ) -> None:
@@ -54,6 +55,7 @@ class OptimizerBase:
         self._train_dataloader = train_dataloader
         self._val_dataloader = val_dataloader
         self._loss_fn = loss_fn
+        self._logger = logger
 
     def tree_flatten(self):
         return [], {
@@ -163,12 +165,14 @@ class OptimizerBase:
                     train_loss = scaler.unscale(train_loss)
                     val_loss = scaler.unscale(val_loss)
 
-                print(
+                self._logger.info(
                     f"Epoch {epoch + 1}/{epochs} - "
                     f"train_loss: {train_loss:.5f} - "
                     f"val_loss: {val_loss:.5f} - "
                     f"time/epoch: {time.time() - time_start:.5f} sec"
                 )
+
+        self._logger.success("Training completed!")
 
 
 @register_pytree_node_class
@@ -180,6 +184,7 @@ class _ClassicalOptimizer(OptimizerBase):
         train_dataloader: JaxDataloader,
         val_dataloader: JaxDataloader,
         loss_fn: Callable,
+        logger: Logger,
         device: jaxlib.xla_extension.Device,
         jitted: bool
     ) -> None:
@@ -189,6 +194,7 @@ class _ClassicalOptimizer(OptimizerBase):
             train_dataloader=train_dataloader,
             val_dataloader=val_dataloader,
             loss_fn=loss_fn,
+            logger=logger,
             device=device,
             jitted=jitted
         )
@@ -298,6 +304,7 @@ class _QuantumOptimizer(OptimizerBase):
         train_dataloader: JaxDataloader,
         val_dataloader: JaxDataloader,
         loss_fn: Callable,
+        logger: Logger,
         device: jaxlib.xla_extension.Device,
         jitted: bool
     ) -> None:
@@ -307,6 +314,7 @@ class _QuantumOptimizer(OptimizerBase):
             train_dataloader=train_dataloader,
             val_dataloader=val_dataloader,
             loss_fn=loss_fn,
+            logger=logger,
             device=device,
             jitted=jitted
         )
@@ -383,6 +391,7 @@ class _HybridOptimizer(OptimizerBase):
         train_dataloader: JaxDataloader,
         val_dataloader: JaxDataloader,
         loss_fn: Callable,
+        logger: Logger,
         device: jaxlib.xla_extension.Device,
         jitted: bool
     ) -> None:
@@ -392,6 +401,7 @@ class _HybridOptimizer(OptimizerBase):
             train_dataloader=train_dataloader,
             val_dataloader=val_dataloader,
             loss_fn=loss_fn,
+            logger=logger,
             device=device,
             jitted=jitted
         )
@@ -532,6 +542,7 @@ class ParametersOptimizer:
         train_dataloader: JaxDataloader,
         val_dataloader: JaxDataloader,
         loss_fn: Callable,
+        logger: Logger,
         device: jaxlib.xla_extension.Device,
         jitted: bool
     ):
@@ -556,6 +567,7 @@ class ParametersOptimizer:
             train_dataloader=train_dataloader,
             val_dataloader=val_dataloader,
             loss_fn=loss_fn,
+            logger=logger,
             device=device,
             jitted=jitted
         )
