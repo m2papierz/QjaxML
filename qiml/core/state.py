@@ -19,6 +19,7 @@ from flax.struct import PyTreeNode
 from flax.core import FrozenDict
 from flax.linen.fp8_ops import OVERWRITE_WITH_GRADIENT as OWG
 
+from qiml.core.model import ModelType
 from qiml.core.model import ClassicalModel
 from qiml.core.model import QuantumModel
 from qiml.core.model import HybridModel
@@ -27,9 +28,8 @@ from qiml.core.h_parameters import ClassicalParams
 from qiml.core.h_parameters import BatchStats
 from qiml.core.h_parameters import QuantumParams
 
-from qiml.training.loss_scale import LossScale
-from qiml.common import ModelType
-from qiml.common import set_amp_policy
+from qiml.utils.mixed_precision import LossScale
+from qiml.utils.mixed_precision import set_amp_policy
 
 
 class ClassicalModelState(PyTreeNode):
@@ -72,10 +72,13 @@ class ClassicalModelState(PyTreeNode):
     loss_scale: LossScale = field(pytree_node=True)
 
     @property
+    def module_name(self):
+        """Return the name of the module class."""
+        return self.c_module.name
+
+    @property
     def num_parameters(self):
-        """
-        Return the number of trainable classical model parameters.
-        """
+        """Return the number of trainable classical model parameters."""
         return sum(x.size for x in jax.tree.leaves(self.c_params))
 
     @staticmethod
@@ -296,10 +299,13 @@ class QuantumModelState(PyTreeNode):
     loss_scale: LossScale = None
 
     @property
+    def module_name(self):
+        """Return the name of the module class."""
+        return self.q_module.name
+
+    @property
     def num_parameters(self):
-        """
-        Return the number of quantum model parameters.
-        """
+        """Return the number of quantum model parameters."""
         return len(self.q_params.ravel())
 
     @staticmethod
@@ -472,10 +478,13 @@ class HybridModelState(PyTreeNode):
     loss_scale: LossScale = field(pytree_node=True)
 
     @property
+    def module_name(self):
+        """Return the name of the module class."""
+        return self.h_module.name
+
+    @property
     def num_parameters(self) -> int:
-        """
-        Return the number of trainable classical model parameters.
-        """
+        """Return the number of trainable classical model parameters."""
         num_c_params = 0
         num_q_params = 0
 
