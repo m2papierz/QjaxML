@@ -10,12 +10,22 @@ from typing import Union
 from typing import TypeVar
 from typing import Dict
 from typing import Any
+from typing import Optional
 
 import jax
+import jmp
 import jax.numpy as jnp
 from jax import tree_util
+from flax import struct
 
 T = TypeVar("T")
+
+
+DEFAULT_AMP_POLICY = jmp.Policy(
+    compute_dtype=jnp.float32,
+    param_dtype=jnp.float32,
+    output_dtype=jnp.float32
+)
 
 
 def register_empty_pytree(cls):
@@ -90,7 +100,7 @@ def warn_if_not_floating(
         warnings.warn(f"Expected floating type for {var_name}, got {x_dtype}")
 
 
-@dataclasses.dataclass(frozen=True)
+@struct.dataclass
 class StaticLossScale:
     """Scales and unscales by a fixed constant."""
 
@@ -133,7 +143,7 @@ class StaticLossScale:
             lambda x: x * inv_loss_scale, tree)
 
 
-@dataclasses.dataclass(frozen=True)
+@struct.dataclass
 class DynamicLossScale:
     """
     Dynamic loss scale.
@@ -264,6 +274,36 @@ class DynamicLossScale:
         )
 
 
-register_empty_pytree(StaticLossScale)
-tree_util.register_pytree_node_class(DynamicLossScale)
 LossScale = Union[StaticLossScale, DynamicLossScale]
+
+
+def set_amp_policy(
+    amp_policy: Optional[jmp.Policy]
+) -> tuple[jmp.Policy, Optional[DynamicLossScale]]:
+    """
+    Set the automatic mixed precision (AMP) policy and initialize
+    loss scaling if needed.
+
+    Parameters
+    ----------
+    amp_policy : jmp.Policy, optional
+        The AMP policy to set. If None, the default AMP policy
+        will be used.
+
+    Returns
+    -------
+    amp_policy : jmp.Policy
+        The AMP policy to use.
+    loss_scale : DynamicLossScale, optional
+        The loss scale object if the compute dtype is
+        half precision, otherwise None.
+    """
+    if amp_policy is None:
+        amp_policy = DEFAULT_AMP_POLICY
+
+    if amp_policy.compute_dtype == jmp.half_dtype():
+        loss_scale = DynamicLossScale(jmp.half_dtype()(2 ** 15))
+    else:
+        loss_scale = None
+
+    return amp_policy, loss_scale
