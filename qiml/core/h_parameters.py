@@ -7,8 +7,7 @@ from functools import wraps
 from typing import Any
 from typing import Dict
 
-from flax.struct import field
-from flax.struct import dataclass
+from flax import struct
 
 
 def dict_like(cls):
@@ -38,11 +37,12 @@ def dict_like(cls):
     cls.keys = make_method(dict.keys)
     cls.values = make_method(dict.values)
     cls.items = make_method(dict.items)
+    cls.get = make_method(dict.get)
     return cls
 
 
 @dict_like
-@dataclass
+@struct.dataclass
 class ClassicalParams:
     """
     Parameters of classical components in a hybrid model.
@@ -52,11 +52,11 @@ class ClassicalParams:
     params : dict
         A dictionary of classical parameters.
     """
-    params: Dict[str, Any] = field(default_factory=dict)
+    params: Dict[str, Any] = struct.field(default_factory=dict)
 
 
 @dict_like
-@dataclass
+@struct.dataclass
 class BatchStats:
     """
     Batch statistics for a classical components in a hybrid model.
@@ -66,11 +66,11 @@ class BatchStats:
     params : dict
         A dictionary of batch statistics.
     """
-    params: Dict[str, Any] = field(default_factory=dict)
+    params: Dict[str, Any] = struct.field(default_factory=dict)
 
 
 @dict_like
-@dataclass
+@struct.dataclass
 class QuantumParams:
     """
     Parameters of quantum components in a hybrid model.
@@ -80,4 +80,18 @@ class QuantumParams:
     params : dict
         A dictionary of quantum parameters.
     """
-    params: Dict[str, Any] = field(default_factory=dict)
+    params: Dict[str, Any] = struct.field(default_factory=dict)
+
+
+@dict_like
+@struct.dataclass
+class ClassicalUpdates:
+    """
+    Updates for classical components in a hybrid model.
+
+    Attributes
+    ----------
+    params : dict
+        A dictionary of classical parameters.
+    """
+    params: Dict[str, Any] = struct.field(default_factory=dict)
