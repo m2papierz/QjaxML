@@ -1,32 +1,40 @@
 """
 Module providing variational forms.
 """
-
 from abc import abstractmethod
-from typing import Any
+
+from typing import Tuple
 from typing import Union
 from typing import Callable
 from typing import List
+from typing import Optional
 
+import jax
+import jax.numpy as jnp
 import pennylane as qml
-from jax import numpy as jnp
-from pennylane.ops.op_math.controlled import ControlledOp
 
-from qiml.qml.circ.utils import validate_function_args
 from qiml.qml.circ.entanglement import Entangler
+from qiml.qml.circ.utils import validate_function_args
+from qiml.qml.circ.utils import get_controlled_gate
 
 
 class VariationalForm:
     """
     Abstract base class for quantum variational forms.
 
-    Args:
-        n_qubits: Number of qubits in the quantum circuit.
-        controlled_gate: Controlled gate type.
-        reps: Number of repetitions.
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    controlled_gate : str
+        Type of controlled gate to use.
+    reps : Optional[int]
+        Number of repetitions for the variational form, default is 1.
 
-    Attributes:
-        ROT_GATE_MAP : Mapping of rotation gate types to PennyLane operations.
+    Attributes
+    ----------
+    ROT_GATE_MAP : dict
+        A mapping of rotation gate types to PennyLane operations.
     """
 
     ROT_GATE_MAP = {
@@ -37,17 +45,34 @@ class VariationalForm:
             self,
             n_qubits: int,
             controlled_gate: str,
-            reps: int = 1
+            reps: Optional[int] = 1
     ):
         self._n_qubits = n_qubits
         self._controlled_gate = controlled_gate
         self._reps = reps
 
-    def _validate_gate(
+    def _get_rotation_gate(
             self,
             c_gate: str
-    ) -> Any:
-        """ Validates the rotation gate type. """
+    ) -> Callable:
+        """
+        Retrives the rotation gate operation.
+
+        Parameters
+        ----------
+        c_gate : str
+            The type of controlled gate to validate.
+
+        Returns
+        -------
+        Callable
+            Corresponding PennyLane operation if the gate type is valid.
+
+        Raises
+        ------
+        ValueError
+            If the provided gate type is not supported.
+        """
         if c_gate not in self.ROT_GATE_MAP:
             raise ValueError(
                 f"Invalid rotation gate type. "
@@ -56,23 +81,22 @@ class VariationalForm:
         return self.ROT_GATE_MAP[c_gate]
 
     @property
-    def params_num(self):
-        """
-        Returns the total number of parameters.
-        """
-        return self._get_params_num()
+    def num_params(self):
+        """Returns the total number of variational form parameters."""
+        return self._get_num_params()
 
     @abstractmethod
-    def _get_params_num(self) -> int:
+    def _get_num_params(self) -> int:
         """
-        Abstract method for calculating the total number of parameters required for the ansatz.
+        Abstract method for calculating the total number of parameters
+        required for the ansatz.
         """
         raise NotImplementedError("Subclasses must implement this method.")
 
     @abstractmethod
     def _variational_func(
             self,
-            params: jnp.ndarray
+            params: jax.Array
     ) -> None:
         """
         Abstract method for the variational form function.
@@ -82,7 +106,7 @@ class VariationalForm:
     @abstractmethod
     def apply(
             self,
-            params: jnp.ndarray
+            params: jax.Array
     ) -> None:
         """
         Abstract method to apply the variational form to the quantum circuit.
@@ -92,27 +116,38 @@ class VariationalForm:
 
 class Ansatz(VariationalForm):
     """
-    This class represents a quantum variational ansatz based on a user-defined variational function.
-    It constructs a quantum circuit with a specified number of qubits, controlled gates, and entanglement
-    pattern, repeated a given number of times. The variational function defines the rotation layers
-    within the quantum circuit.
+    Represents a quantum variational ansatz based on a user-defined variational
+    function. Constructs a quantum circuit with a specified number of qubits,
+    controlled gates, entanglement pattern, and repetitions. The variational
+    function defines the rotation layers within the quantum circuit.
 
-   Args:
-       n_qubits: Number of qubits in the quantum circuit.
-       parameters_num: Number of parameters in the variational function.
-       variational_func: User-defined variational function. It must accept a single argument 'params'.
-       entanglement: Entanglement pattern. Defaults to 'linear'.
-       controlled_gate: Controlled gate type. Defaults to 'CNOT'.
-       skip_last_rotations: If True, skips the rotation layer in the last repetition. Defaults to False.
-       reps: Number of repetitions of the variational function and entanglement pattern. Defaults to 1.
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    parameters_num : int
+        Number of parameters required by the variational function.
+    variational_func : Callable
+        User-defined variational function. Must accept a
+        single argument 'params'.
+    entanglement : Optional[Union[str, list[list[int]]]]
+        Entanglement pattern to use. Can be a string (e.g., 'linear',
+        'reverse_circular') or a list of lists of integers,
+        default is 'linear'.
+    controlled_gate : Optional[str] = 'CNOT'
+        Type of controlled gate to use, default is 'CNOT'.
+    skip_last_rotations : Optional[bool]
+        If True, skips the rotation layer in the last repetition,
+        default is False.
+    reps : Optional[int]
+        Number of repetitions of the variational function and entanglement
+        pattern, default is to 1.
 
-    **Example**
-
-    # Import necessary libraries
+    Example
+    -------
     >>> import numpy as np
-    >>> from fast_qml.quantum_circuits.ansatz import Ansatz
+    >>> from qiml.qml.circ.ansatz import Ansatz
 
-    # Define a user-specific variational function
     >>> def my_variational_function(params):
     ...     qml.RX(params[0], wires=[0])
     ...     qml.RY(params[1], wires=[1])
@@ -121,12 +156,10 @@ class Ansatz(VariationalForm):
     ...     qml.RY(params[4], wires=[0])
     ...     qml.RX(params[5], wires=[2])
 
-    # Initialize parameters for the Ansatz
     >>> n_qubits = 4
     >>> parameters_num = 6
     >>> reps = 2
 
-    # Create an instance of the Ansatz class
     >>> ansatz = Ansatz(
     ...     n_qubits=n_qubits,
     ...     parameters_num=parameters_num,
@@ -137,26 +170,23 @@ class Ansatz(VariationalForm):
     ...     reps=reps
     ... )
 
-    # Initialize randomly parameters and draw circuit
-    >>> params = np.random.randn(ansatz.params_num)
+    >>> params = np.random.randn(ansatz.num_params)
     >>> print(qml.draw(ansatz.apply)(params))
     0: ──RX(-0.18)──RY(-0.95)───────╭X─╭●──||──RX(0.89)───RY(0.64)───────╭X─╭●──||──RX(-0.68)──RY(-0.53)─┤
     1: ──RY(-0.79)───────────────╭X─╰●─│───||──RY(1.38)───────────────╭X─╰●─│───||──RY(0.40)─────────────┤
     2: ──RX(0.31)───RX(0.19)──╭X─╰●────│───||──RX(-0.11)──RX(0.47)─╭X─╰●────│───||──RX(0.02)───RX(0.37)──┤
     3: ──RY(-0.28)────────────╰●───────╰X──||──RY(-1.47)───────────╰●───────╰X──||──RY(0.12)─────────────┤
-   """
-
+    """
     def __init__(
             self,
             n_qubits: int,
             parameters_num: int,
             variational_func: Callable,
-            entanglement: Union[str, list[list[int]]] = 'linear',
-            controlled_gate: str = 'CNOT',
-            skip_last_rotations: bool = False,
-            reps: int = 1
+            entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
+            controlled_gate: Optional[str] = 'CNOT',
+            skip_last_rotations: Optional[bool] = False,
+            reps: Optional[int] = 1
     ):
-
         self._parameters_num = parameters_num
 
         super().__init__(
@@ -179,33 +209,42 @@ class Ansatz(VariationalForm):
             entanglement=entanglement
         )
 
-    def _get_params_num(self) -> int:
+    def _get_num_params(self) -> int:
         """
-        Calculates the total number of parameters required for the ansatz.
+        Calculate the total number of parameters required for the ansatz.
+
+        Returns
+        -------
+        int
+            The total number of parameters.
         """
         add_rep = 0 if self._skip_last_rotations else 1
         return (self._reps + add_rep) * self._parameters_num
 
     def _apply_rotation_layer(
-            self, params: jnp.ndarray
+            self, params: jax.Array
     ) -> None:
         """
-        Applies the user-defined rotation layer to the quantum circuit.
+        Apply the user-defined rotation layer to the quantum circuit.
 
-        Args:
-            params: Array of parameters for the rotation layer.
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the rotation layer.
         """
         self._variational_function(params)
 
     def _variational_func(
             self,
-            params: jnp.ndarray
+            params: jax.Array
     ) -> None:
         """
-        Defines and applies the variational form of the quantum circuit.
+        Define and apply the variational form of the quantum circuit.
 
-        Args:
-            params: Array of parameters for the variational function.
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the variational function.
         """
         self._apply_rotation_layer(params=params)
         self._entanglement.apply()
@@ -213,30 +252,40 @@ class Ansatz(VariationalForm):
 
     def apply(
             self,
-            params: Union[jnp.ndarray, None] = None
+            params: Optional[jax.Array] = None
     ) -> None:
         """
-        Applies the variational ansatz to the quantum circuit.
+        Apply the variational ansatz to the quantum circuit.
 
-        Args:
-            params: Array of parameters for the entire variational form.
+        Parameters
+        ----------
+        params : Optional[jax.Array]
+            Array of parameters for the entire variational form.
+            If None, defaults to an array of zeros.
+
+        Raises
+        ------
+        ValueError
+            If the shape of the parameters array does not match the
+            expected number of parameters.
         """
         if params is None:
-            params = jnp.zeros(self._get_params_num())
+            params = jnp.zeros(self._get_num_params())
 
-        if len(params) != self.params_num:
-            ValueError(
+        if len(params) != self.num_params:
+            raise ValueError(
                 f"Invalid parameters shape. "
-                f"Expected {self.params_num}, got {len(params)}."
+                f"Expected {self.num_params}, got {len(params)}."
             )
 
         if self._skip_last_rotations:
-            block_params_n = int(self._get_params_num() / self._reps)
+            block_params_n = int(self._get_num_params() / self._reps)
         else:
-            block_params_n = int(self._get_params_num() / (self._reps + 1))
+            block_params_n = int(self._get_num_params() / (self._reps + 1))
 
         for r in range(self._reps):
-            params_subset = params[r * block_params_n: (r + 1) * block_params_n]
+            params_subset = params[
+                r * block_params_n: (r + 1) * block_params_n]
             self._variational_func(params=params_subset)
 
         if not self._skip_last_rotations:
@@ -246,37 +295,46 @@ class Ansatz(VariationalForm):
                         ]
             self._apply_rotation_layer(params=last_params_subset)
 
+
 class TwoLocal(VariationalForm):
     """
-    The two-local circuit is a parameterized circuit consisting of alternating rotation layers
-    and entanglement layers. The rotation layers are single qubit gates applied on all qubits.
-    The entanglement layer uses two-qubit gates to entangle the qubits.
+    The two-local circuit is a parameterized circuit consisting of alternating
+    rotation layers and entanglement layers. The rotation layers apply
+    single-qubit gates on all qubits, while the entanglement layers use
+    two-qubit gates to entangle the qubits.
 
-    Args:
-        n_qubits: Number of qubits in the quantum circuit.
-        rotation_blocks: List of rotation gate types.
-        controlled_gate: Controlled gate type. Defaults to 'CNOT'.
-        entanglement: Entanglement pattern. Defaults to 'linear'.
-        skip_last_rotations (bool): Whether to skip rotations in the last repetition, default is False.
-        reps: Number of repetitions. Defaults to 1.
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    rotation_blocks : list of str, optional
+        List of rotation gate types, defaults to ['RY'] if not provided.
+    controlled_gate : Optional[str]
+        Type of controlled gate to use, defaults to 'CNOT'.
+    entanglement : Optional[Union[str, list[list[int]]]]
+        Entanglement pattern. Can be a string (e.g., 'linear', 'circular')
+        or a list of lists of integers, defaults to 'linear'.
+    skip_last_rotations : Optional[bool]
+        Whether to skip rotations in the last repetition, defaults to False.
+    reps : Optional[int]
+        Number of repetitions of the rotation and entanglement layers,
+        defaults to 1.
 
-    **Example**
-
-    # Import necessary libraries
+    Example
+    -------
     >>> import numpy as np
-    >>> from fast_qml.quantum_circuits.ansatz import TwoLocal
+    >>> from qiml.qml.circ.ansatz import TwoLocal
 
-    # Create an instance of the TwoLocal class
     >>> two_local = TwoLocal(
     ...     n_qubits=4,
+    ...     rotation_blocks=['RY', 'RX'],
     ...     controlled_gate='CZ',
     ...     entanglement='circular',
     ...     skip_last_rotations=False,
     ...     reps=1
     ... )
 
-    # Initialize randomly parameters and draw circuit
-    >>> params = np.random.randn(two_local.params_num)
+    >>> params = np.random.randn(two_local.num_params)
     >>> print(qml.draw(two_local.apply)(params))
     0: ──RY(-1.39)─╭●───────╭Z──||──RY(-0.78)─┤
     1: ──RY(-0.43)─╰Z─╭●────│───||──RY(0.70)──┤
@@ -287,10 +345,10 @@ class TwoLocal(VariationalForm):
             self,
             n_qubits: int,
             rotation_blocks: list[str] = None,
-            controlled_gate: str = 'CNOT',
-            entanglement: Union[str, list[list[int]]] = 'linear',
-            skip_last_rotations: bool = False,
-            reps: int = 1
+            entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
+            controlled_gate: Optional[str] = 'CNOT',
+            skip_last_rotations: Optional[bool] = False,
+            reps: Optional[int] = 1
     ):
         super().__init__(
             n_qubits=n_qubits,
@@ -305,13 +363,13 @@ class TwoLocal(VariationalForm):
         )
 
         self._rotation_blocks = [
-            self._validate_gate(block_gate)
+            self._get_rotation_gate(block_gate)
             for block_gate in rotation_blocks or ['RY']
         ]
 
         self._skip_last_rotations = skip_last_rotations
 
-    def _get_params_num(self) -> int:
+    def _get_num_params(self) -> int:
         """
         Calculates the total number of parameters required for the ansatz.
         """
@@ -320,13 +378,16 @@ class TwoLocal(VariationalForm):
         return (self._reps + add_rep) * self._n_qubits * rot_block_n
 
     def _apply_rotation_layer(
-            self, params: jnp.ndarray
+            self, params: jax.Array
     ) -> None:
         """
-        Applies rotation layer to the quantum circuit.
+        Apply the rotation layer to the quantum circuit.
 
-        Args:
-            params: Array of parameters for the rotation layer.
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the rotation layer, with shape
+            corresponding to the rotation blocks and qubits.
         """
         for j, rot_ in enumerate(self._rotation_blocks):
             for q in range(self._n_qubits):
@@ -334,13 +395,15 @@ class TwoLocal(VariationalForm):
 
     def _variational_func(
             self,
-            params: jnp.ndarray
+            params: jax.Array
     ) -> None:
         """
-        Defines and applies the variational form of the quantum circuit.
+        Define and apply the variational form of the quantum circuit.
 
-        Args:
-            params: Array of parameters for the variational function.
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the variational function.
         """
         self._apply_rotation_layer(params=params)
         self._entanglement.apply()
@@ -348,30 +411,40 @@ class TwoLocal(VariationalForm):
 
     def apply(
             self,
-            params: Union[jnp.ndarray] = None
+            params: Optional[jax.Array] = None
     ) -> None:
         """
-        Applies the variational ansatz to the quantum circuit.
+        Apply the variational ansatz to the quantum circuit.
 
-        Args:
-            params: Array of parameters for the entire variational form.
+        Parameters
+        ----------
+        params : Optional[jax.Array]
+            Array of parameters for the entire variational form.
+            If None, defaults to an array of zeros.
+
+        Raises
+        ------
+        ValueError
+            If the shape of the parameters array does not match
+            the expected number of parameters.
         """
         if params is None:
-            params = jnp.zeros(self._get_params_num())
+            params = jnp.zeros(self._get_num_params())
 
-        if len(params) != self.params_num:
-            ValueError(
+        if len(params) != self.num_params:
+            raise ValueError(
                 f"Invalid parameters shape. "
-                f"Expected {self.params_num}, got {len(params)}."
+                f"Expected {self.num_params}, got {len(params)}."
             )
 
         if self._skip_last_rotations:
-            block_params_n = int(self._get_params_num() / self._reps)
+            block_params_n = int(self._get_num_params() / self._reps)
         else:
-            block_params_n = int(self._get_params_num() / (self._reps + 1))
+            block_params_n = int(self._get_num_params() / (self._reps + 1))
 
         for r in range(self._reps):
-            params_subset = params[r * block_params_n: (r + 1) * block_params_n]
+            params_subset = params[
+                r * block_params_n: (r + 1) * block_params_n]
             self._variational_func(params=params_subset)
 
         if not self._skip_last_rotations:
@@ -384,47 +457,59 @@ class TwoLocal(VariationalForm):
 
 class EfficientSU2(TwoLocal):
     """
-    The EfficientSU2 circuit consists of layers of single qubit operations spanned by SU(2) and
-    CX entanglements. This is a heuristic pattern that can be used to prepare trial wave functions
-    for variational quantum algorithms or classification circuit for machine learning. SU(2) stands
-    for special unitary group of degree 2, its elements are 2×2 unitary matrices with determinant 1,
-    such as the Pauli rotation gates.
+    EfficientSU2 is a specialized two-local circuit that alternates between
+    rotation and entanglement layers. It is designed to use exactly two
+    rotation blocks: 'RY' and 'RX'. The rotation layers apply single-qubit
+    gates on all qubits, while the entanglement layers use two-qubit gates
+    to entangle the qubits.
 
-    Args:
-        n_qubits: Number of qubits in the quantum circuit.
-        rotation_blocks: List of rotation gate types.
-        entanglement: Entanglement pattern. Defaults to 'linear'.
-        reps: Number of repetitions. Defaults to 1.
+    This class extends the TwoLocal ansatz by fixing the rotation blocks to
+    'RY' and 'RX', and thus does not accept arbitrary rotation types.
 
-    **Example**
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    entanglement : Optional[Union[str, list[list[int]]]]
+        Entanglement pattern. Can be a string (e.g., 'linear', 'circular')
+        or a list of lists of integers, defult is 'linear'.
+    skip_last_rotations : Optional[bool]
+        Whether to skip rotations in the last repetition, default is False.
+    reps : Optional[int]
+        Number of repetitions of the rotation and entanglement layers, 
+        default is 1.
 
-    # Import necessary libraries
+    Raises
+    ------
+    ValueError
+        If `rotation_blocks` is not exactly ['RY', 'RX'].
+
+    Example
+    -------
     >>> import numpy as np
-    >>> from fast_qml.quantum_circuits.ansatz import EfficientSU2
+    >>> from qiml.qml.circ.ansatz import EfficientSU2
 
-    # Create an instance of the EfficientSU2 class
-    >>> su2 = EfficientSU2(
-    ...     n_qubits=3,
-    ...     rotation_blocks=['RX', 'RY'],
+    >>> efficient_su2 = EfficientSU2(
+    ...     n_qubits=4,
     ...     entanglement='circular',
-    ...     skip_last_rotations=True,
-    ...     reps=2
+    ...     skip_last_rotations=False,
+    ...     reps=1
     ... )
 
-    # Initialize randomly parameters and draw circuit
-    >>> params = np.random.randn(su2.params_num)
-    >>> print(qml.draw(su2.apply)(params))
-    0: ──RX(-1.17)──RY(0.60)──╭●────╭X──||──RX(-1.32)──RY(1.19)──╭●────╭X──||─┤
-    1: ──RX(-0.77)──RY(-0.65)─╰X─╭●─│───||──RX(0.25)───RY(-1.38)─╰X─╭●─│───||─┤
-    2: ──RX(-0.98)──RY(-1.45)────╰X─╰●──||──RX(-0.14)──RY(-0.55)────╰X─╰●──||─┤
+    >>> params = np.random.randn(efficient_su2.num_params)
+    >>> print(qml.draw(efficient_su2.apply)(params))
+    0: ──RY(-1.39)─╭●───────╭X──||──RY(-0.78)─┤
+    1: ──RY(-0.43)─╰X─╭●────│───||──RY(0.70)──┤
+    2: ──RY(-1.07)────╰X─╭●─│───||──RY(0.25)──┤
+    3: ──RY(1.27)────────╰X─╰●──||──RY(-0.70)─┤
     """
     def __init__(
             self,
             n_qubits: int,
-            rotation_blocks: list[str] = None,
-            entanglement: str = 'linear',
-            skip_last_rotations: bool = False,
-            reps: int = 1
+            rotation_blocks: Optional[list[str]] = None,
+            entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
+            skip_last_rotations: Optional[bool] = False,
+            reps: Optional[int] = 1
     ):
         if rotation_blocks is None:
             rotation_blocks = ['RY', 'RX']
@@ -445,28 +530,37 @@ class EfficientSU2(TwoLocal):
 
 class TreeTensor(VariationalForm):
     """
-    Quantum variational form using the TreeTensor ansatz, suitable
-    for binary classification models.
+    A quantum variational form using the TreeTensor ansatz, designed for
+    binary classification models. This ansatz constructs a quantum circuit
+    with a binary tree structure, where rotation layers and controlled gates
+    are applied based on the tree structure.
 
-    Args:
-        n_qubits: Number of qubits in the quantum circuit.
-        controlled_gate: Controlled gate type. Defaults to 'CNOT'.
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit. Must be a power of two.
+    controlled_gate : Optional[str]
+        Type of controlled gate to use, default is 'CNOT'.
+    reps : Optional[int]
+        Number of repetitions of the variational form, default is 1.
 
-    **Example**
+    Raises
+    ------
+    ValueError
+        If the number of qubits is not a power of two.
 
-    # Import necessary libraries
+    Example
+    -------
     >>> import numpy as np
-    >>> from fast_qml.quantum_circuits.ansatz import TreeTensor
+    >>> from qiml.qml.circ.ansatz import TreeTensor
 
-    # Create an instance of the TreeTensor class
     >>> tree_tensor = TreeTensor(
     ...     n_qubits=4,
     ...     controlled_gate='CNOT',
     ...     reps=2
     ... )
 
-    # Initialize randomly parameters and draw circuit
-    >>> params = np.random.randn(tree_tensor.params_num)
+    >>> params = np.random.randn(tree_tensor.num_params)
     >>> print(qml.draw(tree_tensor.apply)(params))
     0: ──RY(-0.11)─╭●──RY(0.77)──╭●──RY(-1.06)──||──RY(0.77)──╭●──RY(-0.29)─╭●──RY(0.10)──||─┤
     1: ──RY(0.38)──╰X────────────│──────────────||──RY(-2.16)─╰X────────────│─────────────||─┤
@@ -476,8 +570,8 @@ class TreeTensor(VariationalForm):
     def __init__(
             self,
             n_qubits: int,
-            controlled_gate: str = 'CNOT',
-            reps: int = 1
+            controlled_gate: Optional[str] = 'CNOT',
+            reps: Optional[int] = 1
     ):
         # Check if n_qubits is a power of two
         if not (n_qubits & (n_qubits - 1)) == 0:
@@ -494,21 +588,25 @@ class TreeTensor(VariationalForm):
             reps=reps
         )
 
-    def _get_params_num(self) -> int:
+    def _get_num_params(self) -> int:
         """
-        Calculates the total number of parameters required for the ansatz.
+        Calculate the total number of parameters required for
+        the TreeTensor ansatz.
         """
         return (2 * self._n_qubits - 1) * self._layers
 
     def _variational_func(
             self,
-            params: jnp.ndarray
+            params: jax.Array
     ) -> None:
         """
-        Defines and applies the variational form of the quantum circuit.
+        Define and apply the variational form of the quantum circuit
+        using the TreeTensor ansatz.
 
-        Args:
-            params: Array of parameters for the variational function.
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the variational function.
         """
         for i in range(self._n_qubits):
             qml.RY(params[i], wires=[i])
@@ -527,61 +625,73 @@ class TreeTensor(VariationalForm):
 
     def apply(
             self,
-            params: Union[jnp.ndarray] = None
+            params: Optional[jax.Array] = None
     ) -> None:
         """
-        Applies the variational ansatz to the quantum circuit.
+        Apply the TreeTensor variational ansatz to the quantum circuit.
 
-        Args:
-            params: Array of parameters for the entire variational form.
+        Parameters
+        ----------
+        params : Optional[jax.Array]
+            Array of parameters for the entire variational form.
+            If None, initializes with zeros.
         """
         if params is None:
-            params = jnp.zeros(self._get_params_num())
+            params = jnp.zeros(self._get_num_params())
 
-        if len(params) != self.params_num:
-            ValueError(
+        if len(params) != self.num_params:
+            raise ValueError(
                 f"Invalid parameters shape. "
-                f"Expected {self.params_num}, got {len(params)}."
+                f"Expected {self.num_params}, got {len(params)}."
             )
 
-        block_params_n = int(self._get_params_num() / self._reps)
+        block_params_n = int(self._get_num_params() / self._reps)
         for r in range(self._reps):
-            params_subset = params[r * block_params_n: (r + 1) * block_params_n]
+            params_subset = params[
+                r * block_params_n: (r + 1) * block_params_n]
             self._variational_func(params=params_subset)
 
 
 class StronglyEntanglingLayers(VariationalForm):
     """
-    QLayers consisting of single qubit rotations and entanglers, inspired by the circuit-centric
-    classifier design: https://arxiv.org/abs/1804.00633.
+    A quantum variational form using the Strongly Entangling Layers ansatz.
+    This ansatz consists of a series of single-qubit rotations followed by
+    entangling layers, inspired by he circuit-centric classifier design.
 
-    Args:
-        n_qubits: Number of qubits in the quantum circuit.
-        controlled_gate: Controlled gate type. Defaults to 'CNOT'.
-        n_layers: Number of strongly entangling layers.
-        ranges: Sequence determining the range hyperparameter for each subsequent layer.
+    Reference:
+        https://docs.pennylane.ai/en/stable/code/api/pennylane.StronglyEntanglingLayers.html
 
-    **Example**
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    controlled_gate : Optional[str]
+        Type of controlled gate to use, default is 'CNOT'.
+    n_layers : Optional[int]
+        Number of strongly entangling layers, default is 1.
+    ranges : Optional[List[int]]
+        Sequence determining the range hyperparameter for each subsequent
+        layer. The length of this list should match `n_layers`,
+        default is None.
 
-    # Import necessary libraries
+    Example
+    -------
     >>> import numpy as np
-    >>> from fast_qml.quantum_circuits.ansatz import StronglyEntanglingLayers
+    >>> from qiml.qml.circ.ansatz import StronglyEntanglingLayers
 
-    # Create an instance of the StronglyEntanglingLayers class
-    >>> strong_ent = TreeTensor(
+    >>> strong_ent = StronglyEntanglingLayers(
     ...     n_qubits=4,
     ...     controlled_gate='CNOT',
-    ...     reps=2
+    ...     n_layers=2,
+    ...     ranges=[1, 2]
     ... )
 
-    # Create QNode
-    >>> @qml.qnode(qml.device("default.qubit"), wires=4)
-    >>> def circ(params)
+    >>> @qml.qnode(qml.device("default.qubit", wires=4))
+    >>> def circ(params):
     ...     strong_ent.apply(params)
     ...     return qml.expval(qml.PauliZ(0))
 
-    # Initialize randomly parameters and draw circuit
-    >>> params = np.random.randn(strong_ent.params_num)
+    >>> params = np.random.randn(strong_ent.num_params)
     >>> print(qml.draw(circ, expansion_strategy='device')(params))
     0: ──Rot(-0.39,0.60,-0.15)─╭●───────╭X──Rot(-1.19,-1.06,-0.35)─╭●────╭X────┤  <Z>
     1: ──Rot(0.95,0.58,-1.11)──╰X─╭●────│───Rot(0.87,-0.78,-0.92)──│──╭●─│──╭X─┤
@@ -591,9 +701,9 @@ class StronglyEntanglingLayers(VariationalForm):
     def __init__(
             self,
             n_qubits: int,
-            controlled_gate: str = 'CNOT',
-            n_layers: int = 1,
-            ranges: List[int] = None
+            controlled_gate: Optional[str] = 'CNOT',
+            n_layers: Optional[int] = 1,
+            ranges: Optional[List[int]] = None
     ):
         super().__init__(
             n_qubits=n_qubits,
@@ -603,40 +713,11 @@ class StronglyEntanglingLayers(VariationalForm):
 
         self._n_layers = n_layers
         self._ranges = ranges
-        self._controlled_gate = self._get_controlled_gate(
+        self._controlled_gate = get_controlled_gate(
             c_gate=controlled_gate
         )
 
-    @staticmethod
-    def _get_controlled_gate(
-            c_gate: str
-    ) -> Any:
-        """
-        Retrieves the controlled gate function based on the specified gate name.
-
-        Args:
-            c_gate: The name of the controlled gate.
-
-        Returns:
-            The controlled gate function.
-
-        Raises:
-            ValueError: If the specified gate is not a valid Pennylane controlled gate or if
-                the gate attribute does not exist.
-        """
-        try:
-            gate_function = getattr(qml, c_gate)
-            if not issubclass(gate_function, ControlledOp) and c_gate != 'CNOT':
-                raise ValueError(
-                    f"Given gate {c_gate} is not a valid Pennylane controlled gate."
-                )
-            return gate_function
-        except AttributeError:
-            raise ValueError(
-                f"Invalid controlled gate type: {c_gate}."
-            )
-
-    def _get_params_num(self) -> int:
+    def _get_num_params(self) -> Tuple[int]:
         """
         Calculates the total number of parameters required for the ansatz.
         """
@@ -646,13 +727,16 @@ class StronglyEntanglingLayers(VariationalForm):
 
     def _variational_func(
             self,
-            params: jnp.ndarray
+            params: jax.Array
     ) -> None:
         """
-        Defines and applies the variational form of the quantum circuit.
+        Define and apply the variational form of the quantum circuit using
+        the StronglyEntanglingLayers ansatz.
 
-        Args:
-            params: Array of parameters for the variational function.
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the variational function.
         """
         qml.StronglyEntanglingLayers(
             weights=params,
@@ -663,15 +747,232 @@ class StronglyEntanglingLayers(VariationalForm):
 
     def apply(
             self,
-            params: Union[jnp.ndarray] = None
+            params: Optional[jax.Array] = None
     ) -> None:
         """
-        Applies the variational ansatz to the quantum circuit.
+        Apply the StronglyEntanglingLayers variational ansatz to the
+        quantum circuit.
 
-        Args:
-            params: Array of parameters for the entire variational form.
+        Parameters
+        ----------
+        params : Optional[jax.Array]
+            Array of parameters for the entire variational form.
+            If None, initializes with zeros.
         """
         if params is None:
-            params = jnp.zeros(self._get_params_num())
+            params = jnp.zeros(self._get_num_params())
+
+        self._variational_func(params=params)
+
+
+class RandomLayers(VariationalForm):
+    """
+    A quantum variational form using the Random Layers ansatz. Layers are
+    randomly chosen from single qubit rotations and 2-qubit entangling
+    gates, acting on randomly chosen qubits.
+
+    Reference:
+        https://docs.pennylane.ai/en/stable/code/api/pennylane.RandomLayers.html
+
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    controlled_gate : Optional[str]
+        Type of controlled gate to use, default is 'CNOT'.
+    n_layers : Optional[int]
+        Number of random layers, default is 1.
+    ratio_imprim : Optional[float]
+        Value between 0 and 1 that determines the ratio of
+        imprimitive to rotation gates, default is 0.3.
+    random_seed : Optional[int]
+        Seed to generate random architecture, default is 42.
+
+    Example
+    -------
+    >>> import numpy as np
+    >>> from qiml.qml.circ.ansatz import RandomLayers
+
+    >>> random_layer = RandomLayers(
+    ...     n_qubits=4,
+    ...     n_layers=2,
+    ...     random_seed=18
+    ... )
+
+    >>> @qml.qnode(qml.device("default.qubit", wires=4))
+    >>> def circ(params):
+    ...     random_layer.apply(params)
+    ...     return qml.expval(qml.PauliZ(0))
+
+    >>> params = np.random.randn(random_layer.num_params)
+    >>> print(qml.draw(circ, expansion_strategy='device')(params))
+    0: ─╭X─╭●─────────────────────────────────╭●──RX(-0.09)─┤  <Z>
+    1: ─│──╰X──────────RZ(0.11)──RY(-0.09)─╭X─╰X────────────┤
+    2: ─│───RY(0.06)───────────────────────│────────────────┤
+    3: ─╰●──RX(-0.08)──────────────────────╰●───────────────┤
+    """
+    def __init__(
+            self,
+            n_qubits: int,
+            controlled_gate: Optional[str] = 'CNOT',
+            n_layers: Optional[int] = 1,
+            ratio_imprim: Optional[float] = 0.3,
+            random_seed: Optional[int] = 42
+    ):
+        super().__init__(
+            n_qubits=n_qubits,
+            controlled_gate=controlled_gate,
+            reps=1
+        )
+
+        self._n_layers = n_layers
+        self._ratio_imprim = ratio_imprim
+        self._random_seed = random_seed
+        self._controlled_gate = get_controlled_gate(
+            c_gate=controlled_gate
+        )
+
+    def _get_num_params(self) -> Tuple[int]:
+        """
+        Calculates the total number of parameters required for the ansatz.
+        """
+        return (self._n_layers, self._n_qubits + 1)
+
+    def _variational_func(
+            self,
+            params: jax.Array
+    ) -> None:
+        """
+        Define and apply the variational form of the quantum circuit using
+        the RandomLayers ansatz.
+
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the variational function.
+        """
+        qml.RandomLayers(
+            weights=params,
+            wires=range(self._n_qubits),
+            ratio_imprim=self._ratio_imprim,
+            imprimitive=self._controlled_gate,
+            seed=self._random_seed
+        )
+
+    def apply(
+            self,
+            params: Optional[jax.Array] = None
+    ) -> None:
+        """
+        Apply the RandomLayers variational ansatz to the quantum circuit.
+
+        Parameters
+        ----------
+        params : Optional[jax.Array]
+            Array of parameters for the entire variational form.
+            If None, initializes with zeros.
+        """
+        if params is None:
+            params = jnp.zeros(self.num_params)
+
+        self._variational_func(params=params)
+
+
+class SimplifiedTwoDesign(VariationalForm):
+    """
+    A quantum variational form using the SimplifiedTwoDesign ansatz.
+    Layers consisting of a simplified 2-design architecture of Pauli-Y
+    rotations and controlled-Z entanglers proposed in Cerezo et al. (2021).
+
+    Reference:
+        https://docs.pennylane.ai/en/stable/code/api/pennylane.SimplifiedTwoDesign.html
+
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    n_layers : Optional[int]
+        Number of simplified two-design layers, default is 1.
+
+    Example
+    -------
+    >>> import numpy as np
+    >>> from qiml.qml.circ.ansatz import SimplifiedTwoDesign
+
+    >>> two_design = SimplifiedTwoDesign(
+    ...     n_qubits=4,
+    ...     n_layers=2
+    ... )
+
+    >>> @qml.qnode(qml.device("default.qubit", wires=4))
+    >>> def circ(params):
+    ...     two_design.apply(params)
+    ...     return qml.expval(qml.PauliZ(0))
+
+    >>> params = [np.random.randn(shape) for shape in two_design.num_params]
+    >>> print(qml.draw(circ, expansion_strategy='device')(params))
+    0: ──RY(0.19)──╭●──RY(0.37)────────────────╭●──RY(0.56)────────────────┤  <Z>
+    1: ──RY(1.07)──╰Z──RY(-1.18)─╭●──RY(-1.30)─╰Z──RY(0.10)──╭●──RY(-0.55)─┤
+    2: ──RY(-1.56)─╭●──RY(-0.51)─╰Z──RY(-0.61)─╭●──RY(-0.83)─╰Z──RY(-0.60)─┤
+    3: ──RY(-1.54)─╰Z──RY(1.95)────────────────╰Z──RY(-0.37)───────────────┤
+    """
+    def __init__(
+            self,
+            n_qubits: int,
+            n_layers: Optional[int] = 1
+    ):
+        super().__init__(
+            n_qubits=n_qubits,
+            controlled_gate='CNOT',
+            reps=1
+        )
+
+        self._n_layers = n_layers
+
+    def _get_num_params(self) -> Tuple[int]:
+        """
+        Calculates the total number of parameters required for the ansatz.
+        """
+        return qml.SimplifiedTwoDesign.shape(
+            n_layers=self._n_layers, n_wires=self._n_qubits
+        )
+
+    def _variational_func(
+            self,
+            params: jax.Array
+    ) -> None:
+        """
+        Define and apply the variational form of the quantum circuit using
+        the SimplifiedTwoDesign ansatz.
+
+        Parameters
+        ----------
+        params : jax.Array
+            Array of parameters for the variational function.
+        """
+        qml.SimplifiedTwoDesign(
+            initial_layer_weights=params[0],
+            weights=params[1],
+            wires=range(self._n_qubits)
+        )
+
+    def apply(
+            self,
+            params: Optional[jax.Array] = None
+    ) -> None:
+        """
+        Apply the SimplifiedTwoDesign variational ansatz to the
+        quantum circuit.
+
+        Parameters
+        ----------
+        params : Optional[jax.Array]
+            Array of parameters for the entire variational form.
+            If None, initializes with zeros.
+        """
+        if params is None:
+            params = [
+                jnp.zeros(shape) for shape in self.num_params
+            ]
 
         self._variational_func(params=params)
