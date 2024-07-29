@@ -22,6 +22,10 @@ from jax.sharding import NamedSharding
 
 from qiml.core.model import Model
 from qiml.core.model import ModelType
+from qiml.core.model import ClassicalModel
+from qiml.core.model import QuantumModel
+from qiml.core.model import HybridModel
+
 from qiml.core.state import ModelState
 from qiml.core.state import ClassicalModelState
 from qiml.core.state import QuantumModelState
@@ -52,14 +56,12 @@ class OptimizerBase:
         The state of the model.
     loss_fn : Callable
         Loss function to be used.
-    logger : Logger
-        Logger for logging information.
-    ckpt_dir : Path
-        Directory for saving checkpoints.
-    device : jaxlib.xla_extension.Device
-        Device to run the computations on.
     jitted : bool
         Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
     """
@@ -68,15 +70,13 @@ class OptimizerBase:
         model: Model,
         model_state: ModelState,
         loss_fn: Callable,
-        logger: Logger,
-        ckpt_dir: Path,
-        device: jaxlib.xla_extension.Device,
         jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
         sharding: Optional[NamedSharding] = None
     ) -> None:
         self.model = model
         self.model_state = model_state
-        self.device = device
         self.jitted = jitted
         self.sharding = sharding
 
@@ -97,7 +97,6 @@ class OptimizerBase:
             'loss_fn': self._loss_fn,
             'logger': self._logger,
             'ckpt_dir': self._ckpt_dir,
-            'device': self.device,
             'jitted': self.jitted
         }
 
@@ -262,12 +261,14 @@ class OptimizerBase:
             train_loss = jnp.mean(train_loss)
             val_loss = jnp.mean(val_loss)
 
-            self._logger.info(
-                f"Epoch {epoch + 1}/{epochs} - "
-                f"train_loss: {train_loss:.5f} - "
-                f"val_loss: {val_loss:.5f} - "
-                f"time/epoch: {time.time() - time_start:.5f} sec"
-            )
+            # Log epoch training information
+            if self._logger:
+                self._logger.info(
+                    f"Epoch {epoch + 1}/{epochs} - "
+                    f"train_loss: {train_loss:.5f} - "
+                    f"val_loss: {val_loss:.5f} - "
+                    f"time/epoch: {time.time() - time_start:.5f} sec"
+                )
 
             # Save the best model checkpoint
             if self._ckpt_dir:
@@ -279,7 +280,8 @@ class OptimizerBase:
                         epoch=epoch
                     )
 
-        self._logger.success("Training completed!")
+        if self._logger:
+            self._logger.success("Training completed!")
 
         return self.model_state
 
@@ -291,42 +293,38 @@ class _ClassicalOptimizer(OptimizerBase):
 
     Parameters
     ----------
-    model : Model
-        The model to be optimized.
-    model_state : ModelState
-        The state of the model.
+    model : ClassicalModel
+        The classical model to be optimized.
+    model_state : ClassicalModelState
+        The state of the classical model.
     loss_fn : Callable
         Loss function to be used.
-    logger : Logger
-        Logger for logging information.
-    ckpt_dir : Path
-        Directory for saving checkpoints.
-    device : jaxlib.xla_extension.Device
-        Device to run the computations on.
     jitted : bool
         Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
     """
     def __init__(
         self,
-        model: Model,
-        model_state: ModelState,
+        model: ClassicalModel,
+        model_state: ClassicalModelState,
         loss_fn: Callable,
-        logger: Logger,
-        ckpt_dir: Path,
-        device: jaxlib.xla_extension.Device,
         jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
         sharding: Optional[NamedSharding] = None
     ) -> None:
         super().__init__(
             model=model,
             model_state=model_state,
             loss_fn=loss_fn,
+            jitted=jitted,
             logger=logger,
             ckpt_dir=ckpt_dir,
-            device=device,
-            jitted=jitted,
             sharding=sharding
         )
 
@@ -432,47 +430,43 @@ class _ClassicalOptimizer(OptimizerBase):
 
 @register_pytree_node_class
 class _QuantumOptimizer(OptimizerBase):
+    """
+    Optimizer class for optimization of quantum model parameters.
+
+    Parameters
+    ----------
+    model : QuantumModel
+        The quantum model to be optimized.
+    model_state : QuantumModelState
+        The state of the quantum model.
+    loss_fn : Callable
+        Loss function to be used.
+    jitted : bool
+        Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
+    """
     def __init__(
         self,
-        model: Model,
-        model_state: ModelState,
+        model: QuantumModel,
+        model_state: QuantumModelState,
         loss_fn: Callable,
-        logger: Logger,
-        ckpt_dir: Path,
-        device: jaxlib.xla_extension.Device,
         jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
         sharding: Optional[NamedSharding] = None
     ) -> None:
-        """
-        Optimizer class for optimization of quantum model parameters.
-
-        Parameters
-        ----------
-        model : Model
-            The model to be optimized.
-        model_state : ModelState
-            The state of the model.
-        loss_fn : Callable
-            Loss function to be used.
-        logger : Logger
-            Logger for logging information.
-        ckpt_dir : Path
-            Directory for saving checkpoints.
-        device : jaxlib.xla_extension.Device
-            Device to run the computations on.
-        jitted : bool
-            Whether to JIT compile the computations.
-        sharding : Optional[NamedSharding], optional
-            Sharding strategy for distributed training, by default None.
-        """
         super().__init__(
             model=model,
             model_state=model_state,
             loss_fn=loss_fn,
+            jitted=jitted,
             logger=logger,
             ckpt_dir=ckpt_dir,
-            device=device,
-            jitted=jitted,
             sharding=sharding
         )
 
@@ -550,42 +544,38 @@ class _HybridOptimizer(OptimizerBase):
 
     Parameters
     ----------
-    model : Model
-        The model to be optimized.
-    model_state : ModelState
-        The state of the model.
+    model : HybridModel
+        The hybrid model to be optimized.
+    model_state : HybridModelState
+        The state of the hybrid model.
     loss_fn : Callable
         Loss function to be used.
-    logger : Logger
-        Logger for logging information.
-    ckpt_dir : Path
-        Directory for saving checkpoints.
-    device : jaxlib.xla_extension.Device
-        Device to run the computations on.
     jitted : bool
         Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
     """
     def __init__(
         self,
-        model: Model,
-        model_state: ModelState,
+        model: HybridModel,
+        model_state: HybridModelState,
         loss_fn: Callable,
-        logger: Logger,
-        ckpt_dir: Path,
-        device: jaxlib.xla_extension.Device,
         jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
         sharding: Optional[NamedSharding] = None
     ) -> None:
         super().__init__(
             model=model,
             model_state=model_state,
             loss_fn=loss_fn,
+            jitted=jitted,
             logger=logger,
             ckpt_dir=ckpt_dir,
-            device=device,
-            jitted=jitted,
             sharding=sharding
         )
 
@@ -712,14 +702,12 @@ class ParametersOptimizer:
         The current state of the model.
     loss_fn : Callable
         The loss function used for training.
-    logger : Logger
-        Logger for logging information.
-    ckpt_dir : Path
-        Directory for saving checkpoints.
-    device : jaxlib.xla_extension.Device
-        Device to run the computations on.
     jitted : bool
         Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
 
@@ -733,10 +721,9 @@ class ParametersOptimizer:
         model: Model,
         model_state: ModelState,
         loss_fn: Callable,
-        logger: Logger,
-        ckpt_dir: Path,
-        device: jaxlib.xla_extension.Device,
         jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
         sharding: Optional[NamedSharding] = None
     ):
         # Dictionary mapping model types to their respective optimizer classes
@@ -758,12 +745,75 @@ class ParametersOptimizer:
             model=model,
             model_state=model_state,
             loss_fn=loss_fn,
+            jitted=jitted,
             logger=logger,
             ckpt_dir=ckpt_dir,
-            device=device,
-            jitted=jitted,
             sharding=sharding
         )
 
         # Return the initialized instance
         return instance
+
+
+if __name__ == "__main__":
+    
+    import optax
+    import os
+    import jmp
+    import numpy as np
+    import jax.numpy as jnp
+    import numpy as np
+
+    from qiml.core.model import QuantumModel
+    from qiml.core.model import HybridModel
+    from qiml.core.model import ClassicalModel
+    from qiml.qml.circ.ansatz import TwoLocal
+    from qiml.qml.circ.data_encoding import AngleEmbedding
+    from qiml.utils.dataloading import JaxDataset
+    from pathlib import Path
+    from qiml.models.classical.mlp import FullyConnected
+    
+    # Generate test data
+    num_qubits = 5
+    key = jax.random.PRNGKey(0)
+    x_train = jax.random.normal(key, shape=(25600, 5), dtype=jnp.float32)
+    y_train = jax.random.normal(key, shape=(25600, 5), dtype=jnp.float32)
+    x_val = jax.random.normal(key, shape=(25600, 5), dtype=jnp.float32)
+    y_val = jax.random.normal(key, shape=(25600, 5), dtype=jnp.float32)
+
+    train_dataset = JaxDataset(x_train, y_train)
+    train_loader = JaxDataloader(
+        train_dataset, batch_size=32
+    )
+    val_dataset = JaxDataset(x_train, y_train)
+    val_loader = JaxDataloader(
+        val_dataset, batch_size=32
+    )
+
+    mlp = FullyConnected(
+        in_features=num_qubits,
+        out_features=num_qubits,
+        layer_size=16,
+        num_layers=2,
+        batch_norm=True
+    )
+    c_m = ClassicalModel(
+        input_shape=x_train.shape,
+        flax_module=mlp,
+        batch_norm=True
+    )
+    c_state = ClassicalModelState.create(
+        c_module=c_m, c_optimizer=optax.adam(1e-3))
+
+    optimizer = ParametersOptimizer(
+        model=c_m,
+        model_state=c_state,
+        loss_fn=optax.losses.l2_loss,
+        jitted=True
+    )
+
+    optimizer.fit(
+        train_dataloader=train_loader,
+        val_dataloader=val_loader,
+        epochs=15
+    )
