@@ -431,7 +431,7 @@ class HybridModel:
         self.batch_norm = None
         self.components = self._validate_components(
             components=components)
-        
+
     @property
     def name(self):
         """Returns the name of the model class."""
