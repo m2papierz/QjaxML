@@ -17,6 +17,7 @@ from flax.core import FrozenDict
 from flax.struct import field
 from flax.struct import PyTreeNode
 from flax.core import FrozenDict
+from jax.sharding import NamedSharding
 from flax.linen.fp8_ops import OVERWRITE_WITH_GRADIENT as OWG
 
 from qiml.core.model import ModelType
@@ -24,9 +25,9 @@ from qiml.core.model import ClassicalModel
 from qiml.core.model import QuantumModel
 from qiml.core.model import HybridModel
 
-from qiml.core.h_parameters import ClassicalParams
-from qiml.core.h_parameters import BatchStats
-from qiml.core.h_parameters import QuantumParams
+from qiml.core.parameters import ClassicalParams
+from qiml.core.parameters import BatchStats
+from qiml.core.parameters import QuantumParams
 
 from qiml.utils.mixed_precision import LossScale
 from qiml.utils.mixed_precision import set_amp_policy
@@ -234,14 +235,23 @@ class ClassicalModelState(PyTreeNode):
             grads_finite = jmp.all_finite(grads_with_opt)
             loss_scale = self.loss_scale.adjust(grads_finite)
 
-            if grads_finite:
-                # If gradients are finite apply the updates
+            # If gradients are finite, apply the updates
+            def update_if_finite(_):
                 updates, new_opt_state = self.c_optimizer.update(
                     grads_with_opt, self.c_opt_state, params_with_opt)
                 params_with_opt = optax.apply_updates(params_with_opt, updates)
-            else:
-                # If gradients are not finite, skip applying the updates
-                new_opt_state = self.c_opt_state
+                return params_with_opt, new_opt_state
+
+            # If gradients are not finite, skip applying the updates
+            def skip_update(_):
+                return params_with_opt, self.c_opt_state
+
+            params_with_opt, new_opt_state = jax.lax.cond(
+                grads_finite,
+                update_if_finite,
+                skip_update,
+                operand=None
+            )
         else:
             loss_scale = None
 
@@ -261,6 +271,32 @@ class ClassicalModelState(PyTreeNode):
             c_opt_state=new_opt_state,
             loss_scale=loss_scale
         )
+
+    def shard(
+        self,
+        sharding: NamedSharding
+    ) -> "ClassicalModelState":
+        """
+        Shards the current ClassicalModelState instance across
+        specified devices.
+
+        Parameters
+        ----------
+        sharding : NamedSharding
+            The sharding configuration specifying how to distribute
+            the state across devices.
+
+        Returns
+        -------
+        ClassicalModelState
+            The sharded state distributed according to the provided
+            sharding configuration.
+        """
+        c_state_replicated = jax.device_put_replicated(
+            self, list(sharding.device_set))
+        c_state_sharded = jax.device_put(c_state_replicated, sharding)
+
+        return c_state_sharded
 
 
 class QuantumModelState(PyTreeNode):
@@ -427,6 +463,32 @@ class QuantumModelState(PyTreeNode):
             q_params=new_params,
             q_opt_state=new_opt_state
         )
+
+    def shard(
+        self,
+        sharding: NamedSharding
+    ) -> "QuantumModelState":
+        """
+        Shards the current QuantumModelState instance across
+        specified devices.
+
+        Parameters
+        ----------
+        sharding : NamedSharding
+            The sharding configuration specifying how to distribute
+            the state across devices.
+
+        Returns
+        -------
+        QuantumModelState
+            The sharded state distributed according to the provided
+            sharding configuration.
+        """
+        q_state_replicated = jax.device_put_replicated(
+            self, list(sharding.device_set))
+        q_state_sharded = jax.device_put(q_state_replicated, sharding)
+
+        return q_state_sharded
 
 
 class HybridModelState(PyTreeNode):
@@ -668,13 +730,23 @@ class HybridModelState(PyTreeNode):
             grads_finite = jmp.all_finite(c_grads)
             loss_scale = self.loss_scale.adjust(grads_finite)
 
-            if grads_finite:
+            # If gradients are finite, apply the updates
+            def update_if_finite(_):
                 updates, new_c_opt_state = self.c_optimizer.update(
                     c_grads, self.c_opt_state, self.c_params)
                 new_c_params = optax.apply_updates(self.c_params, updates)
-            else:
-                # If gradients are not finite, skip applying the updates
-                new_c_opt_state = self.c_opt_state
+                return new_c_params, new_c_opt_state
+
+            # If gradients are not finite, skip applying the updates
+            def skip_update(_):
+                return self.c_params, self.c_opt_state
+
+            new_c_params, new_c_opt_state = jax.lax.cond(
+                grads_finite,
+                update_if_finite,
+                skip_update,
+                operand=None
+            )
         else:
             loss_scale = None
 
@@ -697,6 +769,32 @@ class HybridModelState(PyTreeNode):
             q_opt_state=new_q_opt_state,
             loss_scale=loss_scale
         )
+
+    def shard(
+        self,
+        sharding: NamedSharding
+    ) -> "HybridModelState":
+        """
+        Shards the current HybridModelState instance across
+        specified devices.
+
+        Parameters
+        ----------
+        sharding : NamedSharding
+            The sharding configuration specifying how to distribute
+            the state across devices.
+
+        Returns
+        -------
+        HybridModelState
+            The sharded state distributed according to the provided
+            sharding configuration.
+        """
+        h_state_replicated = jax.device_put_replicated(
+            self, list(sharding.device_set))
+        h_state_sharded = jax.device_put(h_state_replicated, sharding)
+
+        return h_state_sharded
 
 
 ModelState = Union[QuantumModelState, ClassicalModelState, HybridModelState]
