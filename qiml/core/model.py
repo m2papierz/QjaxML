@@ -2,39 +2,68 @@
 Module providing classes representing classical, quantum and
 hybrid models.
 """
-from abc import abstractmethod
-from collections import OrderedDict
 from collections.abc import Callable
 
 from typing import Union
 from typing import Any
 from typing import Optional
+from typing import Tuple
 
 import jax
 import flax
 import jax.numpy as jnp
 import pennylane as qml
 from flax.core import FrozenDict
+from jax.tree_util import register_pytree_node_class
+
+from qiml.core.parameters import ClassicalParams
+from qiml.core.parameters import BatchStats
+from qiml.core.parameters import QuantumParams
+from qiml.core.parameters import ClassicalUpdates
 
 from qiml.qml.circ.ansatz import VariationalForm
 from qiml.qml.circ.data_encoding import FeatureMap
 from qiml.qml.circ.data_encoding import AmplitudeEmbedding
-from qiml.constants import ModelType
+
+# pylint: disable=W0221
 
 
-class Model:
-    @abstractmethod
-    def forward_pass(self, *args, **kwargs):
-        raise NotImplementedError
+@register_pytree_node_class
+class ModelType:
+    """
+    Class for different types of models.
 
-    def save(self):
-        pass
+    Attributes:
+    ----------
+    CLASSICAL : int
+        Represents a classical model type.
+    QUANTUM : int
+        Represents a quantum model type.
+    """
+    CLASSICAL: int = 0
+    QUANTUM: int = 1
+    HYBRID: int = 2
 
-    def load(self):
-        pass
+    def tree_flatten(self):
+        """
+        Flatten the ModelType object into its constituent
+        data and metadata.
+        """
+        return [], {
+            'CLASSICAL': self.CLASSICAL,
+            'QUANTUM': self.QUANTUM
+        }
+
+    @classmethod
+    def tree_unflatten(cls, aux_data, children):
+        """
+        Reconstructs the ModelType object into its constituent
+        data and metadata.
+        """
+        return cls(*children, **aux_data)
 
 
-class ClassicalModel(Model):
+class ClassicalModel:
     """
     Represents a classical neural network model.
 
@@ -44,38 +73,41 @@ class ClassicalModel(Model):
         The Flax module representing the neural network.
     batch_norm : bool
         Indicates whether batch normalization is used.
-    params_shape : tuple
+    params_shape : Tuple
         Shape of the model parameters.
     """
     def __init__(
         self,
-        input_shape: Union[int, tuple[int]],
+        input_shape: Union[int, Tuple[int]],
         flax_module: flax.linen.Module,
         batch_norm: bool
     ) -> None:
-        super().__init__()
-
         self.module = flax_module
         self.batch_norm = batch_norm
         self.params_shape = self._set_params_shape(
             input_shape=input_shape)
 
+    @property
+    def name(self):
+        """Returns the name of the model class."""
+        return self.__class__.__name__
+
     def _set_params_shape(
         self,
-        input_shape: Union[int, tuple[int]]
-    ) -> tuple[int]:
+        input_shape: Union[int, Tuple[int]]
+    ) -> Tuple[int]:
         """
         Determines the shape of the model parameters based
         on the input shape.
 
         Parameters
         ----------
-        input_shape : Union[int, tuple[int]]
+        input_shape : Union[int, Tuple[int]]
             Shape of the input to the model.
 
         Returns
         -------
-        tuple[int]
+        Tuple[int]
             The shape of the model parameters.
         """
         if isinstance(input_shape, int):
@@ -91,7 +123,7 @@ class ClassicalModel(Model):
         batch_stats: FrozenDict[str, Any],
         x: jax.Array,
         training: bool
-    ) -> tuple[jax.Array, Union[dict[str, jax.Array], None]]:
+    ) -> Tuple[jax.Array, Union[dict[str, jax.Array], None]]:
         """
         Performs a forward pass through the model.
 
@@ -108,7 +140,7 @@ class ClassicalModel(Model):
 
         Returns
         -------
-        tuple[jax.Array, Union[dict[str, jax.Array], None]]
+        Tuple[jax.Array, Union[dict[str, jax.Array], None]]
             The output of the model and optionally updated batch statistics.
         """
         updates = None
@@ -135,6 +167,9 @@ class ClassicalModel(Model):
         x: jax.Array,
         training: bool
     ):
+        """
+        Execute a forward pass through the model.
+        """
         return self.forward_pass(
             c_params=c_params,
             batch_stats=batch_stats,
@@ -143,7 +178,7 @@ class ClassicalModel(Model):
         )
 
 
-class QuantumModel(Model):
+class QuantumModel:
     """
     Represents a quantum model with configurable properties and methods for
     constructing and simulating quantum circuits.
@@ -175,8 +210,6 @@ class QuantumModel(Model):
         num_measurements: Optional[int] = 1,
         data_reuploading: Optional[bool] = False
     ):
-        super().__init__()
-
         # Validate measurement operation
         if not self._is_valid_measurement_op(measurement_op):
             raise ValueError()
@@ -198,6 +231,11 @@ class QuantumModel(Model):
         self.num_measurements = num_measurements
         self.params_shape = self._set_params_shape()
 
+    @property
+    def name(self):
+        """Returns the name of the model class."""
+        return self.__class__.__name__
+
     @staticmethod
     def _is_valid_measurement_op(
         measurement_op: Callable
@@ -217,13 +255,13 @@ class QuantumModel(Model):
         """
         return isinstance(measurement_op(0), qml.operation.Operation)
 
-    def _set_params_shape(self) -> tuple[int]:
+    def _set_params_shape(self) -> Tuple[int]:
         """
         Determines the shape of the model parameters.
 
         Returns
         -------
-        tuple[int]
+        Tuple[int]
             The shape of the model parameters.
         """
         if isinstance(self._ansatz.params_num, int):
@@ -345,6 +383,9 @@ class QuantumModel(Model):
         x: jax.Array,
         return_probs: Optional[bool] = False
     ):
+        """
+        Execute a forward pass through the model.
+        """
         return self.forward_pass(
             q_params=q_params,
             x=x,
@@ -352,7 +393,7 @@ class QuantumModel(Model):
         )
 
 
-class HybridModel(Model):
+class HybridModel:
     """
     Represents a hybrid model composed of both quantum and
     classical components.
@@ -367,11 +408,14 @@ class HybridModel(Model):
         self,
         components: list[Union[QuantumModel, ClassicalModel]]
     ):
-        super().__init__()
-
         self.batch_norm = None
         self.components = self._validate_components(
             components=components)
+        
+    @property
+    def name(self):
+        """Returns the name of the model class."""
+        return self.__class__.__name__
 
     def _validate_components(
         self,
@@ -422,13 +466,13 @@ class HybridModel(Model):
 
     def forward_pass(
         self,
-        c_params: OrderedDict,
-        q_params: OrderedDict,
-        batch_stats: OrderedDict,
+        c_params: ClassicalParams,
+        q_params: QuantumParams,
+        batch_stats: BatchStats,
         x: jax.Array,
         c_training: bool = False,
         q_return_probs: bool = False
-    ) -> tuple[jax.Array, OrderedDict]:
+    ) -> Tuple[jax.Array, ClassicalUpdates]:
         """
         Performs a forward pass through the hybrid model.
 
@@ -451,12 +495,12 @@ class HybridModel(Model):
 
         Returns
         -------
-        tuple[jax.Array, OrderedDict]
+        Tuple[jax.Array, OrderedDict]
             Output of the hybrid model and updates for the
             classical components.
         """
         output = x
-        c_updates = OrderedDict()
+        c_updates = ClassicalUpdates()
 
         c_count, q_count = 0, 0
         for idx, m in enumerate(self.components):
@@ -506,13 +550,16 @@ class HybridModel(Model):
 
     def __call__(
         self,
-        c_params: OrderedDict,
-        q_params: OrderedDict,
-        batch_stats: OrderedDict,
+        c_params: ClassicalParams,
+        q_params: QuantumParams,
+        batch_stats: BatchStats,
         x: jax.Array,
         c_training: bool = False,
         q_return_probs: bool = False
     ):
+        """
+        Execute a forward pass through the model.
+        """
         return self.forward_pass(
             c_params=c_params,
             q_params=q_params,
@@ -521,3 +568,6 @@ class HybridModel(Model):
             c_training=c_training,
             q_return_probs=q_return_probs
         )
+
+
+Model = Union[ClassicalModel, QuantumModel, HybridModel]
