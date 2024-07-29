@@ -1,13 +1,15 @@
 """
-Module providing functionalities for feature maps for encoding classical data into quantum states.
+Module providing functionalities for feature maps encoding classical
+data into quantum states.
 """
-
 from abc import abstractmethod
 from itertools import combinations
 
 from typing import Union
 from typing import Callable
+from typing import Optional
 
+import jax
 import pennylane as qml
 from jax import numpy as jnp
 
@@ -18,15 +20,17 @@ class FeatureMap:
     """
     Abstract base class for quantum feature maps.
 
-    Args:
-        n_qubits: Number of qubits in the quantum circuit.
-        map_func: Custom mapping function. Defaults to None.
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    map_func : Optional[Callable], optional
+        Custom mapping function, default is None.
     """
-
     def __init__(
             self,
             n_qubits: int,
-            map_func: Callable = None
+            map_func: Optional[Callable] = None
     ):
         self._n_qubits = n_qubits
 
@@ -44,26 +48,16 @@ class FeatureMap:
     @abstractmethod
     def _set_map_func(
             self,
-            features: jnp.ndarray
+            features: jax.Array
     ) -> None:
-        """
-        Abstract method to set the custom mapping function.
-
-        Args:
-            features: Input features.
-        """
+        """Abstract method to set the custom mapping function."""
         raise NotImplementedError("Subclasses must implement this method.")
 
     def apply(
             self,
-            features: jnp.ndarray
+            features: jax.Array
     ) -> None:
-        """
-        Applies the feature map to the given classical features.
-
-        Args:
-            features: Input features.
-        """
+        """Applies the feature map to the given classical features."""
         self._map_func(features=features)
 
 
@@ -71,28 +65,32 @@ class AngleEmbedding(FeatureMap):
     """
     Quantum feature map using the AngleEmbedding scheme.
 
-    Args:
-        n_qubits: Number of qubits in the quantum circuit.
-        rotation: Rotation gate type. Defaults to 'X'.
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    rotation : Optional[str]
+        Rotation gate type to be used in the embedding, default is 'X'.
     """
-
     def __init__(
             self,
             n_qubits: int,
-            rotation: str = 'X'
+            rotation: Optional[str] = 'X'
     ):
         super().__init__(n_qubits=n_qubits)
         self._rotation = rotation
 
     def _set_map_func(
             self,
-            features: jnp.ndarray
+            features: jax.Array
     ) -> None:
         """
         Sets the mapping function for AngleEmbedding.
 
-        Args:
-            features: Input features.
+        Parameters
+        ----------
+        features : jax.Array
+            Input features to be used for the angle embedding.
         """
         def map_func():
             qml.AngleEmbedding(
@@ -104,11 +102,24 @@ class AngleEmbedding(FeatureMap):
 
 
 class AmplitudeEmbedding(FeatureMap):
+    """
+    Quantum feature map using the AmplitudeEmbedding scheme.
+
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    normalize : Optional[bool]
+        Whether to normalize the input features, default is True.
+    pad_with : Optional[Union[float, complex]]
+        Value to pad the input features with if they do not match the
+        required size. The default is 0.0.
+    """
     def __init__(
             self,
             n_qubits: int,
-            normalize: bool = True,
-            pad_with: Union[float, complex] = 0.0
+            normalize: Optional[bool] = True,
+            pad_with: Optional[Union[float, complex]] = 0.0
     ):
         super().__init__(n_qubits=n_qubits)
         self._normalize = normalize
@@ -116,13 +127,15 @@ class AmplitudeEmbedding(FeatureMap):
 
     def _set_map_func(
             self,
-            features: jnp.ndarray
+            features: jax.Array
     ) -> None:
         """
         Sets the mapping function for AmplitudeEmbedding.
 
-        Args:
-            features: Input features.
+        Parameters
+        ----------
+        features : jax.Array
+            Input features to be used for the amplitude embedding.
         """
         def map_func():
             qml.AmplitudeEmbedding(
@@ -135,23 +148,35 @@ class AmplitudeEmbedding(FeatureMap):
 
 
 class IQPEmbedding(FeatureMap):
+    """
+    Quantum feature map using the IQPEmbedding scheme.
+
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    n_repeats : Optional[int]
+        Number of times the embedding circuit is repeated, default is 1.
+    """
     def __init__(
             self,
             n_qubits: int,
-            n_repeats: int = 1
+            n_repeats: Optional[int] = 1
     ):
         super().__init__(n_qubits=n_qubits)
         self._n_repeats = n_repeats
 
     def _set_map_func(
             self,
-            features: jnp.ndarray
+            features: jax.Array
     ) -> None:
         """
         Sets the mapping function for IQPEmbedding.
 
-        Args:
-            features: Input features.
+        Parameters
+        ----------
+        features : jax.Array
+            Input features to be used for the IQP embedding.
         """
         def map_func():
             qml.IQPEmbedding(
@@ -163,6 +188,14 @@ class IQPEmbedding(FeatureMap):
 
 
 class ZZFeatureMap(FeatureMap):
+    """
+    Quantum feature map using the ZZFeatureMap scheme.
+
+    Parameters
+    ----------
+    n_qubits : int
+        Number of qubits in the quantum circuit.
+    """
     def __init__(
             self,
             n_qubits: int
@@ -171,16 +204,20 @@ class ZZFeatureMap(FeatureMap):
 
     def _verify_data_dims(
             self,
-            features: jnp.ndarray
+            features: jax.Array
     ) -> None:
         """
         Verifies the dimensions of the input features.
 
-        Args:
-            features: Input features.
+        Parameters
+        ----------
+        features : jax.Array
+            Input features to be verified.
 
-        Raises:
-            ValueError: If the dimensions are not valid.
+        Raises
+        ------
+        ValueError
+            If the dimensions of the input features are not valid.
         """
         if features.shape[-1] > self._n_qubits:
             raise ValueError(
@@ -188,53 +225,34 @@ class ZZFeatureMap(FeatureMap):
                 f"less, got length {features.shape[-1]}."
             )
 
-    def _access_features(
-            self,
-            features: jnp.ndarray,
-            idx: int
-    ) -> jnp.ndarray:
-        """
-        Accesses specific features from an array based on the given index. This method selects features
-        from the given array, handling both batched and unbatched scenarios.
-
-        Args:
-            features: The array of features.
-            idx: The index of the feature to access.
-
-        Returns:
-
-        """
-        if self._batched:
-            return features[:, idx]
-        else:
-            return features[idx]
-
     def _set_map_func(
             self,
-            features: jnp.ndarray
+            features: jax.Array
     ) -> None:
         """
         Sets the mapping function for ZZFeatureMap.
 
-        Args:
-            features: Input features.
+        Parameters
+        ----------
+        features : jax.Array
+            Input features to be used for the ZZ feature map.
         """
-        self._batched = qml.math.ndim(features) > 1
+        _batched = qml.math.ndim(features) > 1
         self._verify_data_dims(features)
 
         def map_func():
             n_load = min(features.shape[-1], self._n_qubits)
             for i in range(n_load):
-                features_ = self._access_features(features, i)
+                feature_i = features[:, i] if _batched else features[i]
 
                 qml.Hadamard(wires=[i])
-                qml.RZ(2.0 * features_, wires=[i])
+                qml.RZ(2.0 * feature_i, wires=[i])
 
             for q0, q1 in list(combinations(range(n_load), 2)):
-                f_q0 = self._access_features(features, q0)
-                f_q1 = self._access_features(features, q1)
+                f_q0 = features[:, q0] if _batched else features[q0]
+                f_q1 = features[:, q1] if _batched else features[q1]
 
                 qml.CZ(wires=[q0, q1])
-                qml.RZ( 2.0 * (jnp.pi - f_q0) * (jnp.pi - f_q1), wires=[q1] )
+                qml.RZ(2.0 * (jnp.pi - f_q0) * (jnp.pi - f_q1), wires=[q1])
                 qml.CZ(wires=[q0, q1])
         return map_func()
