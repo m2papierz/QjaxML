@@ -3,77 +3,112 @@ Module providing optimizer classes for classical, quantum, and hybrid models.
 """
 import time
 from functools import partial
-from collections import OrderedDict
 from abc import abstractmethod
+from pathlib import Path
 
 from typing import Callable
-from typing import Union
 from typing import Any
+from typing import Union
+from typing import Tuple
+from typing import Dict
+from typing import Optional
 
 import jax
 import jaxlib
 import jax.numpy as jnp
 from flax.core import FrozenDict
 from jax.tree_util import register_pytree_node_class
+from jax.sharding import NamedSharding
 
-from qiml.common import ModelType
-from qiml.core.model import ClassicalModel
-from qiml.core.model import QuantumModel
-from qiml.core.model import HybridModel
+from qiml.core.model import Model
+from qiml.core.model import ModelType
+from qiml.core.state import ModelState
 from qiml.core.state import ClassicalModelState
 from qiml.core.state import QuantumModelState
 from qiml.core.state import HybridModelState
-from qiml.training.loss_scale import LossScale
-from qiml.utils.dataloading import JaxDataloader
-from qiml.utils.logging import Logger
 
-Model = Union[ClassicalModel, QuantumModel, HybridModel]
-ModelState = Union[ClassicalModelState, QuantumModelState, HybridModelState]
+from qiml.core.parameters import ClassicalParams
+from qiml.core.parameters import BatchStats
+from qiml.core.parameters import QuantumParams
+from qiml.core.parameters import ClassicalUpdates
+
+from qiml.utils.mixed_precision import LossScale
+from qiml.utils.dataloading import JaxDataloader
+from qiml.utils.checkpoint import save_checkpoint
+from qiml.utils.logging import Logger
 
 # pylint: disable=E0202
 
-# TODO : Add checkpointing
-
 
 class OptimizerBase:
+    """
+    Base optimizer class.
+
+    Parameters
+    ----------
+    model : Model
+        The model to be optimized.
+    model_state : ModelState
+        The state of the model.
+    loss_fn : Callable
+        Loss function to be used.
+    logger : Logger
+        Logger for logging information.
+    ckpt_dir : Path
+        Directory for saving checkpoints.
+    device : jaxlib.xla_extension.Device
+        Device to run the computations on.
+    jitted : bool
+        Whether to JIT compile the computations.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
+    """
     def __init__(
         self,
         model: Model,
         model_state: ModelState,
-        train_dataloader: JaxDataloader,
-        val_dataloader: JaxDataloader,
         loss_fn: Callable,
         logger: Logger,
+        ckpt_dir: Path,
         device: jaxlib.xla_extension.Device,
-        jitted: bool
+        jitted: bool,
+        sharding: Optional[NamedSharding] = None
     ) -> None:
         self.model = model
         self.model_state = model_state
         self.device = device
         self.jitted = jitted
+        self.sharding = sharding
 
-        self._train_dataloader = train_dataloader
-        self._val_dataloader = val_dataloader
         self._loss_fn = loss_fn
         self._logger = logger
+        self._ckpt_dir = ckpt_dir
+
+        if sharding is not None:
+            self._train_step = jax.pmap(self._train_step)
+            self._val_step = jax.pmap(self._val_step)
+            self.model_state = model_state.shard(sharding=sharding)
 
     def tree_flatten(self):
+        """Flatten the object for JAX transformations."""
         return [], {
             'model': self.model,
             'model_state': self.model_state,
-            'train_dataloader': self._train_dataloader,
-            'val_dataloader': self._val_dataloader,
             'loss_fn': self._loss_fn,
+            'logger': self._logger,
+            'ckpt_dir': self._ckpt_dir,
             'device': self.device,
             'jitted': self.jitted
         }
 
     @classmethod
     def tree_unflatten(cls, aux_data, children):
+        """Unflatten the object for JAX transformations."""
         return cls(*children, **aux_data)
 
     @abstractmethod
     def _compute_loss(self, *args, **kwargs):
+        """Compute the loss for a batch of data."""
         raise NotImplementedError("Subclasses must implement this method.")
 
     @abstractmethod
@@ -83,6 +118,7 @@ class OptimizerBase:
         batch_ys: jax.Array,
         model_state: ModelState
     ) -> float:
+        """Compute the validation loss for a batch of data."""
         raise NotImplementedError("Subclasses must implement this method.")
 
     @abstractmethod
@@ -91,15 +127,17 @@ class OptimizerBase:
         batch_xs: jax.Array,
         batch_ys: jax.Array,
         model_state: ModelState
-    ) -> dict[str, Any]:
+    ) -> Dict[str, Any]:
+        """Perform the backward pass and compute gradients"""
         raise NotImplementedError("Subclasses must implement this method.")
 
     @abstractmethod
     def _apply_updates(
         self,
         model_state: ModelState,
-        outputs: dict[str, Any]
+        outputs: Dict[str, Any]
     ) -> ModelState:
+        """Apply updates to the model state."""
         raise NotImplementedError("Subclasses must implement this method.")
 
     def _train_step(
@@ -107,8 +145,24 @@ class OptimizerBase:
         model_state: ModelState,
         batch_xs: jax.Array,
         batch_ys: jax.Array
-    ) -> tuple[float, ModelState]:
-        # Apply vmap to vectorize the backward pass over batches
+    ) -> Tuple[float, ModelState]:
+        """
+        Perform a single training step.
+
+        Parameters
+        ----------
+        model_state : ModelState
+            Current state of the model.
+        batch_xs : jax.Array
+            Input batch.
+        batch_ys : jax.Array
+            Target batch.
+
+        Returns
+        -------
+        Tuple[float, ModelState]
+            Training loss and updated model state.
+        """
         outputs = jax.vmap(
             self._backward_pass,
             in_axes=(0, 0, None)
@@ -128,6 +182,23 @@ class OptimizerBase:
         batch_xs: jax.Array,
         batch_ys: jax.Array
     ) -> float:
+        """
+        Perform a single validation step.
+
+        Parameters
+        ----------
+        model_state : ModelState
+            Current state of the model.
+        batch_xs : jax.Array
+            Input batch.
+        batch_ys : jax.Array
+            Target batch.
+
+        Returns
+        -------
+        float
+            Validation loss.
+        """
         # Apply vmap to vectorize the loss computation over batches
         val_losses = jax.vmap(
             self._compute_val_loss,
@@ -139,64 +210,124 @@ class OptimizerBase:
 
     def fit(
         self,
+        train_dataloader: JaxDataloader,
+        val_dataloader: JaxDataloader,
         epochs: int
-    ) -> None:
-        xs_train, ys_train = self._train_dataloader.to_array()
-        xs_val, ys_val = self._val_dataloader.to_array()
+    ) -> ModelState:
+        """
+        Fit the model to the training data.
 
-        with jax.default_device(self.device):
-            for epoch in range(epochs):
-                time_start = time.time()
+        Parameters
+        ----------
+        train_dataloader : JaxDataloader
+            Dataloader for training data.
+        val_dataloader : JaxDataloader
+            Dataloader for validation data.
+        epochs : int
+            Number of epochs to train the model.
 
-                train_loss, self.model_state = self._train_step(
-                    model_state=self.model_state,
-                    batch_xs=xs_train,
-                    batch_ys=ys_train
-                )
+        Returns
+        -------
+        ModelState
+            The update state of the model.
+        """
+        best_val_loss = float('inf')
 
-                val_loss = self._val_step(
-                    model_state=self.model_state,
-                    batch_xs=xs_val,
-                    batch_ys=ys_val
-                )
+        # Convert dataloaders to vectorized vmap format
+        xs_train, ys_train = train_dataloader.to_vmap()
+        xs_val, ys_val = val_dataloader.to_vmap()
 
-                if self.model_state.loss_scale is not None:
-                    scaler = self.model_state.loss_scale
-                    train_loss = scaler.unscale(train_loss)
-                    val_loss = scaler.unscale(val_loss)
+        for epoch in range(epochs):
+            time_start = time.time()
 
-                self._logger.info(
-                    f"Epoch {epoch + 1}/{epochs} - "
-                    f"train_loss: {train_loss:.5f} - "
-                    f"val_loss: {val_loss:.5f} - "
-                    f"time/epoch: {time.time() - time_start:.5f} sec"
-                )
+            # Perform a single train step
+            train_loss, self.model_state = self._train_step(
+                model_state=self.model_state,
+                batch_xs=xs_train,
+                batch_ys=ys_train)
+
+            # Perform a single validation step
+            val_loss = self._val_step(
+                model_state=self.model_state,
+                batch_xs=xs_val,
+                batch_ys=ys_val)
+
+            # Scale the losses if mixed-precision is used
+            if self.model_state.loss_scale is not None:
+                scaler = self.model_state.loss_scale
+                train_loss = scaler.unscale(train_loss)
+                val_loss = scaler.unscale(val_loss)
+
+            # Average losses across devices
+            train_loss = jnp.mean(train_loss)
+            val_loss = jnp.mean(val_loss)
+
+            self._logger.info(
+                f"Epoch {epoch + 1}/{epochs} - "
+                f"train_loss: {train_loss:.5f} - "
+                f"val_loss: {val_loss:.5f} - "
+                f"time/epoch: {time.time() - time_start:.5f} sec"
+            )
+
+            # Save the best model checkpoint
+            if self._ckpt_dir:
+                if val_loss < best_val_loss:
+                    best_val_loss = val_loss
+                    save_checkpoint(
+                        path=self._ckpt_dir,
+                        state=self.model_state,
+                        epoch=epoch
+                    )
 
         self._logger.success("Training completed!")
+
+        return self.model_state
 
 
 @register_pytree_node_class
 class _ClassicalOptimizer(OptimizerBase):
+    """
+    Optimizer class for optimization of classical model parameters.
+
+    Parameters
+    ----------
+    model : Model
+        The model to be optimized.
+    model_state : ModelState
+        The state of the model.
+    loss_fn : Callable
+        Loss function to be used.
+    logger : Logger
+        Logger for logging information.
+    ckpt_dir : Path
+        Directory for saving checkpoints.
+    device : jaxlib.xla_extension.Device
+        Device to run the computations on.
+    jitted : bool
+        Whether to JIT compile the computations.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
+    """
     def __init__(
         self,
         model: Model,
         model_state: ModelState,
-        train_dataloader: JaxDataloader,
-        val_dataloader: JaxDataloader,
         loss_fn: Callable,
         logger: Logger,
+        ckpt_dir: Path,
         device: jaxlib.xla_extension.Device,
-        jitted: bool
+        jitted: bool,
+        sharding: Optional[NamedSharding] = None
     ) -> None:
         super().__init__(
             model=model,
             model_state=model_state,
-            train_dataloader=train_dataloader,
-            val_dataloader=val_dataloader,
             loss_fn=loss_fn,
             logger=logger,
+            ckpt_dir=ckpt_dir,
             device=device,
-            jitted=jitted
+            jitted=jitted,
+            sharding=sharding
         )
 
         if self.jitted:
@@ -215,6 +346,7 @@ class _ClassicalOptimizer(OptimizerBase):
         training: bool,
         loss_scale: LossScale
     ):
+        """Compute the loss for a batch of data."""
         logits, updates = self.model(
             c_params=c_params,
             batch_stats=batch_stats,
@@ -236,6 +368,7 @@ class _ClassicalOptimizer(OptimizerBase):
         batch_ys: jax.Array,
         model_state: ClassicalModelState
     ) -> float:
+        """Compute the validation loss for a batch of data."""
         return self._compute_loss(
             c_params=model_state.c_params,
             batch_stats=model_state.batch_stats,
@@ -250,7 +383,8 @@ class _ClassicalOptimizer(OptimizerBase):
         batch_xs: jax.Array,
         batch_ys: jax.Array,
         model_state: ClassicalModelState
-    ) -> dict[str, Any]:
+    ) -> Dict[str, Any]:
+        """Perform the backward pass and compute gradients"""
         # Define the gradients computation function
         grad_fn = jax.value_and_grad(
             self._compute_loss, argnums=0, has_aux=True)
@@ -274,8 +408,9 @@ class _ClassicalOptimizer(OptimizerBase):
     def _apply_updates(
         self,
         model_state: ClassicalModelState,
-        outputs: dict[str, Any],
+        outputs: Dict[str, Any],
     ) -> ClassicalModelState:
+        """Apply updates to the model state."""
         # Compute the mean of the gradients across the batch
         mean_grads = jax.tree.map(
             lambda x: jnp.mean(x, axis=0), outputs['grads'])
@@ -301,22 +436,44 @@ class _QuantumOptimizer(OptimizerBase):
         self,
         model: Model,
         model_state: ModelState,
-        train_dataloader: JaxDataloader,
-        val_dataloader: JaxDataloader,
         loss_fn: Callable,
         logger: Logger,
+        ckpt_dir: Path,
         device: jaxlib.xla_extension.Device,
-        jitted: bool
+        jitted: bool,
+        sharding: Optional[NamedSharding] = None
     ) -> None:
+        """
+        Optimizer class for optimization of quantum model parameters.
+
+        Parameters
+        ----------
+        model : Model
+            The model to be optimized.
+        model_state : ModelState
+            The state of the model.
+        loss_fn : Callable
+            Loss function to be used.
+        logger : Logger
+            Logger for logging information.
+        ckpt_dir : Path
+            Directory for saving checkpoints.
+        device : jaxlib.xla_extension.Device
+            Device to run the computations on.
+        jitted : bool
+            Whether to JIT compile the computations.
+        sharding : Optional[NamedSharding], optional
+            Sharding strategy for distributed training, by default None.
+        """
         super().__init__(
             model=model,
             model_state=model_state,
-            train_dataloader=train_dataloader,
-            val_dataloader=val_dataloader,
             loss_fn=loss_fn,
             logger=logger,
+            ckpt_dir=ckpt_dir,
             device=device,
-            jitted=jitted
+            jitted=jitted,
+            sharding=sharding
         )
 
         if self.jitted:
@@ -331,6 +488,7 @@ class _QuantumOptimizer(OptimizerBase):
         batch_xs: jax.Array,
         batch_ys: jax.Array
     ):
+        """Compute the loss for a batch of data."""
         logits = self.model(
             q_params=q_params, x=batch_xs, return_probs=False)
 
@@ -342,6 +500,7 @@ class _QuantumOptimizer(OptimizerBase):
         batch_ys: jax.Array,
         model_state: QuantumModelState
     ) -> float:
+        """Compute the validation loss for a batch of data."""
         return self._compute_loss(
             q_params=model_state.q_params,
             batch_xs=batch_xs,
@@ -352,8 +511,9 @@ class _QuantumOptimizer(OptimizerBase):
         self,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
-        model_state: QuantumModelState,
-    ) -> dict[str, Any]:
+        model_state: QuantumModelState
+    ) -> Dict[str, Any]:
+        """Perform the backward pass and compute gradients."""
         # Define the gradients computation function
         grad_fn = jax.value_and_grad(
             self._compute_loss, argnums=0, has_aux=False)
@@ -372,6 +532,7 @@ class _QuantumOptimizer(OptimizerBase):
         model_state: QuantumModelState,
         outputs: dict[str, Any],
     ) -> QuantumModelState:
+        """Apply updates to the model state."""
         # Compute the mean of the gradients across the batch
         mean_grads = jax.tree.map(
             lambda x: jnp.mean(x, axis=0), outputs['grads'])
@@ -384,26 +545,48 @@ class _QuantumOptimizer(OptimizerBase):
 
 @register_pytree_node_class
 class _HybridOptimizer(OptimizerBase):
+    """
+    Optimizer class for optimization of hybrid model parameters.
+
+    Parameters
+    ----------
+    model : Model
+        The model to be optimized.
+    model_state : ModelState
+        The state of the model.
+    loss_fn : Callable
+        Loss function to be used.
+    logger : Logger
+        Logger for logging information.
+    ckpt_dir : Path
+        Directory for saving checkpoints.
+    device : jaxlib.xla_extension.Device
+        Device to run the computations on.
+    jitted : bool
+        Whether to JIT compile the computations.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
+    """
     def __init__(
         self,
         model: Model,
         model_state: ModelState,
-        train_dataloader: JaxDataloader,
-        val_dataloader: JaxDataloader,
         loss_fn: Callable,
         logger: Logger,
+        ckpt_dir: Path,
         device: jaxlib.xla_extension.Device,
-        jitted: bool
+        jitted: bool,
+        sharding: Optional[NamedSharding] = None
     ) -> None:
         super().__init__(
             model=model,
             model_state=model_state,
-            train_dataloader=train_dataloader,
-            val_dataloader=val_dataloader,
             loss_fn=loss_fn,
             logger=logger,
+            ckpt_dir=ckpt_dir,
             device=device,
-            jitted=jitted
+            jitted=jitted,
+            sharding=sharding
         )
 
         if self.jitted:
@@ -415,14 +598,15 @@ class _HybridOptimizer(OptimizerBase):
 
     def _compute_loss(  # pylint: disable=W0221
         self,
-        c_params: OrderedDict,
-        q_params: OrderedDict,
-        batch_stats: OrderedDict,
+        c_params: ClassicalParams,
+        q_params: QuantumParams,
+        batch_stats: BatchStats,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
         training: bool,
         loss_scale: LossScale
-    ):
+    ) -> Union[float, Tuple[float, ClassicalUpdates]]:
+        """Compute the loss for a batch of data."""
         logits, updates = self.model(
             c_params=c_params,
             q_params=q_params,
@@ -447,6 +631,7 @@ class _HybridOptimizer(OptimizerBase):
         batch_ys: jax.Array,
         model_state: HybridModelState
     ) -> float:
+        """Compute the validation loss for a batch of data."""
         return self._compute_loss(
             c_params=model_state.c_params,
             batch_stats=model_state.batch_stats,
@@ -462,7 +647,8 @@ class _HybridOptimizer(OptimizerBase):
         batch_xs: jax.Array,
         batch_ys: jax.Array,
         model_state: HybridModelState,
-    ) -> dict[str, Any]:
+    ) -> Dict[str, Any]:
+        """Perform the backward pass and compute gradients."""
         # Define the gradients computation function
         grad_fn = jax.value_and_grad(
             self._compute_loss, argnums=(0, 1), has_aux=True)
@@ -488,8 +674,9 @@ class _HybridOptimizer(OptimizerBase):
     def _apply_updates(
         self,
         model_state: HybridModelState,
-        outputs: dict[str, Any],
+        outputs: Dict[str, Any],
     ) -> HybridModelState:
+        """Apply updates to the model state."""
         # Compute the mean of the gradients across the batch
         mean_c_grads = jax.tree.map(
             lambda x: jnp.mean(x, axis=0), outputs['c_grads'])
@@ -523,28 +710,34 @@ class ParametersOptimizer:
         The model to be optimized.
     model_state : ModelState
         The current state of the model.
-    train_dataloader : JaxDataloader
-        DataLoader for the training dataset.
-    val_dataloader : JaxDataloader
-        DataLoader for the validation dataset.
     loss_fn : Callable
         The loss function used for training.
+    logger : Logger
+        Logger for logging information.
+    ckpt_dir : Path
+        Directory for saving checkpoints.
+    device : jaxlib.xla_extension.Device
+        Device to run the computations on.
+    jitted : bool
+        Whether to JIT compile the computations.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
 
     Returns
     -------
     OptimizerBase
-        An instance of the appropriate optimizerclass.
+        An instance of the appropriate optimizer class.
     """
     def __new__(
         cls,
         model: Model,
         model_state: ModelState,
-        train_dataloader: JaxDataloader,
-        val_dataloader: JaxDataloader,
         loss_fn: Callable,
         logger: Logger,
+        ckpt_dir: Path,
         device: jaxlib.xla_extension.Device,
-        jitted: bool
+        jitted: bool,
+        sharding: Optional[NamedSharding] = None
     ):
         # Dictionary mapping model types to their respective optimizer classes
         optimizer_mapping = {
@@ -564,12 +757,12 @@ class ParametersOptimizer:
             instance,
             model=model,
             model_state=model_state,
-            train_dataloader=train_dataloader,
-            val_dataloader=val_dataloader,
             loss_fn=loss_fn,
             logger=logger,
+            ckpt_dir=ckpt_dir,
             device=device,
-            jitted=jitted
+            jitted=jitted,
+            sharding=sharding
         )
 
         # Return the initialized instance
