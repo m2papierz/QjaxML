@@ -32,6 +32,8 @@ from qiml.core.parameters import QuantumParams
 from qiml.utils.mixed_precision import LossScale
 from qiml.utils.mixed_precision import set_amp_policy
 
+from qiml.qml.circ.ansatz import SimplifiedTwoDesign
+
 
 class ClassicalModelState(PyTreeNode):
     """
@@ -366,8 +368,15 @@ class QuantumModelState(PyTreeNode):
         """
         init_rng = jax.random.PRNGKey(random_seed)
 
-        q_params = 0.1 * jax.random.normal(
-            init_rng, shape=q_module.params_shape, dtype=jnp.float32)
+        # pylint: disable=W0212
+        if isinstance(q_module._ansatz, SimplifiedTwoDesign):
+            q_params = [[0.1 * jax.random.normal(
+                init_rng, shape=shape, dtype=jnp.float32)
+                for shape in q_module.params_shape
+            ]]
+        else:
+            q_params = 0.1 * jax.random.normal(
+                init_rng, shape=q_module.params_shape, dtype=jnp.float32)
 
         return q_params
 
