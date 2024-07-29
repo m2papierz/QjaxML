@@ -12,8 +12,8 @@ class Logger:
     Simple console logger for QIML models training.
     """
     def __init__(self, name: str = "runtime"):
-        self.console_logger = logging.getLogger(f"{name}_c")
-        self.file_logger = logging.getLogger(f"{name}_f")
+        self.console_logger = logging.getLogger(f"{name}")
+        self.file_logger = logging.getLogger(f"_{name}")
 
         self._console_formatter = logging.Formatter(
             "[%(asctime)s - %(name)s - %(levelname)s] %(message)s",
@@ -24,6 +24,8 @@ class Logger:
 
         self._setup_console_logger()
         self._setup_file_logger()
+
+        self._log_to_file = False
 
     def _setup_console_logger(self):
         self.console_logger.handlers.clear()
@@ -48,6 +50,8 @@ class Logger:
         file_name : str, optional
             Name of the log file, default is "runtime.log".
         """
+        self._log_to_file = True
+
         if os.path.exists(file_name):
             try:
                 os.remove(file_name)
@@ -96,10 +100,13 @@ class Logger:
         colored_message = colored(message, color)
         if level == "INFO":
             self.console_logger.info(colored_message)
-            self.file_logger.info(message)
+            if self._log_to_file:
+                self.file_logger.info(message)
         elif level == "WARNING":
             self.console_logger.warning(colored_message)
-            self.file_logger.warning(message)
+            if self._log_to_file:
+                self.file_logger.warning(message)
         elif level == "ERROR":
             self.console_logger.error(colored_message)
-            self.file_logger.error(message)
+            if self._log_to_file:
+                self.file_logger.warning(message)
