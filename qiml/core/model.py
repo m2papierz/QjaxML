@@ -295,8 +295,8 @@ class QuantumModel:
 
     def quantum_circuit(
         self,
-        x_data: jax.Array,
-        q_params: jax.Array
+        q_params: jax.Array,
+        x_data: jax.Array
     ) -> None:
         """
         Constructs the quantum circuit for given data and parameters.
@@ -342,7 +342,7 @@ class QuantumModel:
 
         @qml.qnode(device=qml.device("default.qubit", self._num_qubits))
         def draw_q_node(data, params):
-            self.quantum_circuit(data, params)
+            self.quantum_circuit(params, data)
             return [
                 qml.expval(self._measurement_op(i))
                 for i in range(self.num_measurements)
@@ -385,7 +385,7 @@ class QuantumModel:
         @qml.qnode(device=dev, interface="jax")
         def _q_node():
             self.quantum_circuit(
-                x_data=x, q_params=q_params)
+                q_params=q_params, x_data=x)
 
             if not return_probs:
                 return [
