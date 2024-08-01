@@ -13,7 +13,7 @@ import jax
 import pennylane as qml
 from jax import numpy as jnp
 
-from qiml.qml.circ.utils import validate_function_args
+from qiml.qml.utils import validate_function_args
 
 
 class FeatureMap:
