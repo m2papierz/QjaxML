@@ -12,10 +12,12 @@ from typing import Optional
 import jax
 import jax.numpy as jnp
 import pennylane as qml
+from pennylane.operation import Operator
 
 from qiml.qml.circ.entanglement import Entangler
-from qiml.qml.circ.utils import validate_function_args
-from qiml.qml.circ.utils import get_controlled_gate
+from qiml.qml.utils import validate_function_args
+from qiml.qml.utils import get_controlled_gate
+from qiml.qml.utils import get_func_from_operators
 
 
 class VariationalForm:
@@ -127,9 +129,10 @@ class Ansatz(VariationalForm):
         Number of qubits in the quantum circuit.
     parameters_num : int
         Number of parameters required by the variational function.
-    variational_func : Callable
-        User-defined variational function. Must accept a
-        single argument 'params'.
+    variational_form : Callable
+        User-defined variational form. It can be either a function that accept
+        a single argument 'params', or a list of operators with wires to apply
+        them to.
     entanglement : Optional[Union[str, list[list[int]]]]
         Entanglement pattern to use. Can be a string (e.g., 'linear',
         'reverse_circular') or a list of lists of integers,
@@ -163,7 +166,7 @@ class Ansatz(VariationalForm):
     >>> ansatz = Ansatz(
     ...     n_qubits=n_qubits,
     ...     parameters_num=parameters_num,
-    ...     variational_func=my_variational_function,
+    ...     variational_form=my_variational_function,
     ...     entanglement='reverse_circular',
     ...     controlled_gate='CNOT',
     ...     skip_last_rotations=False,
@@ -181,7 +184,7 @@ class Ansatz(VariationalForm):
             self,
             n_qubits: int,
             parameters_num: int,
-            variational_func: Callable,
+            variational_form: Union[Callable, List[Tuple[Operator, List[int]]]],
             entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
             controlled_gate: Optional[str] = 'CNOT',
             skip_last_rotations: Optional[bool] = False,
@@ -195,19 +198,26 @@ class Ansatz(VariationalForm):
             reps=reps
         )
 
-        if not validate_function_args(variational_func, ['params']):
-            raise ValueError(
-                "The variational_func must accept 'params' as an argument."
+        if callable(variational_form):
+            if not validate_function_args(variational_form, ['params']):
+                raise ValueError(
+                    "The variational_func must accept 'params' as an argument."
+                )
+            variational_func = variational_form
+            self._entanglement = Entangler(
+                n_qubits=n_qubits,
+                c_gate=controlled_gate,
+                entanglement=entanglement
             )
+        else:
+            variational_func = get_func_from_operators(
+                op_list=variational_form
+            )
+            self._entanglement = None
+            skip_last_rotations = True
 
         self._variational_function = variational_func
         self._skip_last_rotations = skip_last_rotations
-
-        self._entanglement = Entangler(
-            n_qubits=n_qubits,
-            c_gate=controlled_gate,
-            entanglement=entanglement
-        )
 
     def _get_num_params(self) -> int:
         """
@@ -247,7 +257,8 @@ class Ansatz(VariationalForm):
             Array of parameters for the variational function.
         """
         self._apply_rotation_layer(params=params)
-        self._entanglement.apply()
+        if self._entanglement:
+            self._entanglement.apply()
         qml.Barrier()
 
     def apply(
@@ -476,7 +487,7 @@ class EfficientSU2(TwoLocal):
     skip_last_rotations : Optional[bool]
         Whether to skip rotations in the last repetition, default is False.
     reps : Optional[int]
-        Number of repetitions of the rotation and entanglement layers, 
+        Number of repetitions of the rotation and entanglement layers,
         default is 1.
 
     Raises
@@ -614,7 +625,7 @@ class TreeTensor(VariationalForm):
         n_qubits = self._n_qubits
         for r in range(1, self._layers + 1):
             for s in range(0, 2 ** (self._layers - r)):
-                target_wire = (s * 2 ** r)
+                target_wire = (s * 2 ** r)  # pylint: disable=C0325
                 control_wire = target_wire + (2 ** (r - 1))
 
                 qml.CNOT(wires=[target_wire, control_wire])
