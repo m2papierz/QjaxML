@@ -4,16 +4,17 @@ Module providing Fisher Information Matrix functionalities.
 from functools import partial
 from typing import Tuple
 from typing import Optional
+from typing import List
+from typing import Dict
 
 import jax
 import jax.numpy as jnp
-from scipy.special import logsumexp
+from jax.scipy.special import logsumexp
 
 import seaborn as sns
 import matplotlib.pyplot as plt
 
-from qiml.core.model import ModelType
-from qiml.core.state import QuantumModelState
+from qiml.core.state import QuantumModel
 from qiml.utils.logging import Logger
 
 logger = Logger("fisher.py")
@@ -30,25 +31,27 @@ class FisherInformationMatrix:
 
     Parameters
     ----------
-    model_state : QuantumModelState
-        The state of the model, containing model type and parameters.
+    q_model : QuantumModel
+        ...
     data : jax.Array
         The data on which to compute the Fisher Information Matrix.
     """
     def __init__(
         self,
-        model_state: QuantumModelState,
+        q_model: QuantumModel,
         data: jax.Array
     ) -> None:
-        if model_state.model_type != ModelType.QUANTUM:
-            raise ValueError(
+        if not isinstance(q_model, QuantumModel):
+            raise AttributeError(
                 "Currently Fisher Information Matrix can only be "
                 "computed for quantum models."
             )
 
-        self._model_state = model_state
+        self._q_model = q_model
         self._data = data
-        self._fim = self._compute_fisher_matrix()
+        self._num_params = jnp.prod(
+            jnp.array(q_model.params_shape))
+        self._fim, self._stats = self._compute_fisher_matrix()
 
     @partial(jax.jit, static_argnums=0)
     def _compute_proba_and_grads(
@@ -74,13 +77,13 @@ class FisherInformationMatrix:
             Derivatives of probabilities with respect to model parameters.
         """
         # Compute model output probabilities
-        proba = self._model_state.q_module.forward_pass(
+        proba = self._q_model.forward_pass(
             q_params=q_params,  x=x, return_probs=True)
 
         # Compute derivatives of probabilities with respect
         # to model parameters
         proba_d = jax.jacfwd(
-            self._model_state.q_module, argnums=(0,)
+            self._q_model, argnums=(0,)
         )(q_params, x, True)
 
         return proba, proba_d
@@ -123,6 +126,136 @@ class FisherInformationMatrix:
         # Compute the fisher matrix
         return (proba_d.T * one_over_proba) @ proba_d
 
+    def _effective_dimension(
+        self,
+        matrix: jax.Array,
+        dataset_size: Optional[int] = None
+    ) -> jax.Array:
+        """
+        Compute the effective dimension of the model.
+
+        Reference:
+            Abbas et al., "The power of quantum neural networks."
+            <https://arxiv.org/pdf/2011.00027.pdf>
+
+        Returns
+        -------
+        float
+            The effective dimension of the model.
+        """
+        if dataset_size is None:
+            dataset_size = jnp.array(self._data.shape[0])
+        norm_matrix = len(matrix) * matrix / jnp.trace(matrix)
+
+        # Matrix of which determinant will be calculated incorporating FIM
+        fim_mod = norm_matrix * dataset_size / (
+            2 * jnp.pi * jnp.log(dataset_size))
+        one_plus_fmod = jnp.eye(len(norm_matrix)) + fim_mod
+
+        # Take logarithm of the determinant
+        det_log = jnp.linalg.slogdet(one_plus_fmod)[1] / 2
+
+        # Compute effective dimension
+        numerator = logsumexp(det_log, axis=None) - jnp.log(len(norm_matrix))
+        denominator = jnp.log(dataset_size / (
+            2 * jnp.pi * jnp.log(dataset_size)))
+
+        effective_dims = jnp.squeeze(2 * numerator / denominator)
+        effective_dims = effective_dims / self._num_params
+
+        return effective_dims
+
+    @partial(jax.jit, static_argnums=0)
+    def _norm_fisher(
+        self,
+        matrix: jax.Array,
+        epsilon: jax.Array = jnp.array(1e-12)
+    ) -> jax.Array:
+        """
+        Normalize a matrix to be a positive matrix with elements
+        summing to 1.
+
+        Parameters
+        ----------
+        matrix : jax.Array
+            The FIM to be normalized.
+
+        Returns
+        -------
+        jax.Array
+            The normalized FIM.
+
+        Notes
+        -----
+        If any element in FIM is negative, the normalization process shifts the
+        entire matrix such that the minimum value becomes non-negative.
+        """
+        non_negative = jnp.where(
+            matrix < 0,
+            matrix - jnp.min(matrix),
+            matrix + jnp.abs(jnp.min(matrix))
+        )
+        sum_non_negative = jnp.sum(non_negative)
+
+        # Ensure that sum is not zero
+        non_zero_sum = jax.lax.cond(
+            sum_non_negative == 0,
+            lambda _: sum_non_negative + epsilon,
+            lambda _: sum_non_negative,
+            None
+        )
+
+        return non_negative / non_zero_sum
+
+    def _matrix_statistics(
+        self,
+        matrices: List[jax.Array]
+    ) -> Dict[str, jax.Array]:
+        """
+        Compute statistics for a list of FIMs.
+
+        Parameters
+        ----------
+        matrices : List[jax.Array]
+            A list of FIMs to compute statistics on.
+
+        Returns
+        -------
+        Dict[str, jax.Array]
+            A dictionary containing the following statistics:
+            - 't': The mean of the normalized traces.
+            - 'ti': The mean of the normalized traces of the inverse.
+            - 'v': The mean of the normalized variances of the diagonals.
+        """
+        def _scale(arr: jax.Array) -> jax.Array:
+            """Normalize an array to the range [0, 1]."""
+            arr = jnp.array(arr)
+            _min, _max = jnp.min(arr), jnp.max(arr)
+
+            # Check if _min and _max are the same
+            if _min == _max:
+                return arr
+
+            return (arr - _min) / (_max - _min)
+
+        def _compute_stats(matrix: jax.Array) -> jax.Array:
+            """Compute statistics for a single matrix."""
+            matrix = self._norm_fisher(matrix)
+            t = jnp.trace(matrix)
+            ti = jnp.trace(jnp.linalg.pinv(matrix))
+            v = jnp.var(jnp.diagonal(matrix))
+            return t, ti, v
+
+        # Run vectorized computation
+        ts, tis, vs = jax.vmap(
+            _compute_stats, in_axes=(0,))(jnp.stack(matrices))
+
+        return {
+            't': jnp.nanmean(_scale(ts)),
+            'ti': jnp.nanmean(_scale(tis)),
+            'v': jnp.nanmean(_scale(vs))
+        }
+
     def _compute_fisher_matrix(self) -> jax.Array:
         """
         Compute the Fisher Information Matrix for the entire dataset.
@@ -133,19 +266,21 @@ class FisherInformationMatrix:
             The averaged Fisher Information Matrix.
         """
         # Compute the batch of the model parameters
-        q_params = []
-        for _ in range(self._data.shape[0]):
-            self._model_state = self._model_state.sample_parameters()
-            q_params.append(self._model_state.q_params)
-        q_params = jnp.array(q_params)
+        init_rng = jax.random.PRNGKey(42)
+        shape = (self._data.shape[0], *self._q_model.params_shape)
+        q_params = jax.random.normal(
+                init_rng, shape=shape, dtype=jnp.float32)
 
-        # Apply the computation across batches
+        # Apply the vectorized fisher matrix computation
         matrices = jax.vmap(
             self._fisher_matrix, in_axes=(0, 0)
         )(self._data, q_params)
 
-        # Return averaged matrix
-        return jnp.mean(matrices, axis=0)
+        # Compute mean statistics of the matrices
+        stats = self._matrix_statistics(matrices)
+
+        # Return averaged matrix and statistics
+        return jnp.mean(matrices, axis=0), stats
 
     def get_matrix(
         self,
@@ -166,47 +301,16 @@ class FisherInformationMatrix:
             The Fisher Information Matrix, optionally normalized.
         """
         if normalize:
-            non_negative = jnp.where(
-                self._fim < 0,
-                self._fim - jnp.min(self._fim),
-                self._fim + jnp.abs(jnp.min(self._fim))
-            )
-            return non_negative / jnp.sum(non_negative)
+            return self._norm_fisher(self._fim)
         return self._fim
 
-    def get_effective_dimension(self) -> float:
-        """
-        Compute the effective dimension of the model.
+    def get_stats(self):
+        """Return the statistics of the FIM."""
+        return self._stats
 
-        Reference:
-            Abbas et al., "The power of quantum neural networks."
-            <https://arxiv.org/pdf/2011.00027.pdf>
-
-        Returns
-        -------
-        float
-            The effective dimension of the model.
-        """
-        dataset_size = jnp.array(self._data.shape[0])
-        norm_matrix = len(self._fim) * self._fim / jnp.trace(self._fim)
-
-        # Matrix of which determinant will be calculated incorporating FIM
-        fim_mod = norm_matrix * dataset_size / (
-            2 * jnp.pi * jnp.log(dataset_size))
-        one_plus_fmod = jnp.eye(len(norm_matrix)) + fim_mod
-
-        # Take logarithm of the determinant
-        det_log = jnp.linalg.slogdet(one_plus_fmod)[1] / 2
-
-        # Compute effective dimension
-        numerator = logsumexp(det_log, axis=None) - jnp.log(len(norm_matrix))
-        denominator = jnp.log(dataset_size / (
-            2 * jnp.pi * jnp.log(dataset_size)))
-
-        effective_dims = jnp.squeeze(2 * numerator / denominator)
-        effective_dims = effective_dims / self._model_state.num_parameters
-
-        return float(effective_dims)
+    def get_effective_dimension(self):
+        """Returns the effective dimension of the Fisher Information Matrix."""
+        return self._effective_dimension(self._fim)
 
     def plot_matrix(self) -> None:
         """
