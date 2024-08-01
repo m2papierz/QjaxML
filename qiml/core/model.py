@@ -24,8 +24,12 @@ from qiml.core.parameters import ClassicalUpdates
 from qiml.qml.circ.ansatz import VariationalForm
 from qiml.qml.circ.data_encoding import FeatureMap
 from qiml.qml.circ.data_encoding import AmplitudeEmbedding
+from qiml.qml.circ.ansatz import SimplifiedTwoDesign
+from qiml.utils.logging import Logger
 
 # pylint: disable=W0221
+
+logger = Logger("model.py")
 
 
 @register_pytree_node_class
@@ -210,16 +214,29 @@ class QuantumModel:
         num_measurements: Optional[int] = 1,
         data_reuploading: Optional[bool] = False
     ):
-        # Validate measurement operation
         if not self._is_valid_measurement_op(measurement_op):
-            raise ValueError()
+            raise ValueError(
+                "Invalid measurement operation provided."
+            )
 
-        # Validate if data reuploading is possible
         if data_reuploading and isinstance(feature_map, AmplitudeEmbedding):
-            raise ValueError()
+            raise ValueError(
+                "Data reuploading is not supported with AmplitudeEmbedding "
+                "feature map."
+            )
 
         if feature_map is None and data_reuploading:
-            raise ValueError()
+            raise ValueError(
+                "Data reuploading requires a feature map to be provided."
+            )
+
+        if isinstance(ansatz, SimplifiedTwoDesign) and num_layers != 1:
+            logger.warning(
+                "For SimplifiedTwoDesign the number of layers needs to "
+                "be defined during the class instantiation. Setting the "
+                "num_layers to 1."
+            )
+            num_layers = 1
 
         self._num_qubits = num_qubits
         self._ansatz = ansatz
@@ -264,19 +281,22 @@ class QuantumModel:
         Tuple[int]
             The shape of the model parameters.
         """
-        if isinstance(self._ansatz.params_num, int):
+        if isinstance(self._ansatz, SimplifiedTwoDesign):
+            return self._ansatz.num_params
+
+        if isinstance(self._ansatz.num_params, int):
             if self._num_layers:
-                return (self._num_layers, self._ansatz.params_num)
-            return [self._ansatz.params_num]
+                return (self._num_layers, self._ansatz.num_params)
+            return [self._ansatz.num_params]
 
         if self._num_layers:
-            return (self._num_layers, *self._ansatz.params_num)
-        return [*self._ansatz.params_num]
+            return (self._num_layers, *self._ansatz.num_params)
+        return [*self._ansatz.num_params]
 
     def quantum_circuit(
         self,
-        x_data: jax.Array,
-        q_params: jax.Array
+        q_params: jax.Array,
+        x_data: jax.Array
     ) -> None:
         """
         Constructs the quantum circuit for given data and parameters.
@@ -322,7 +342,7 @@ class QuantumModel:
 
         @qml.qnode(device=qml.device("default.qubit", self._num_qubits))
         def draw_q_node(data, params):
-            self.quantum_circuit(data, params)
+            self.quantum_circuit(params, data)
             return [
                 qml.expval(self._measurement_op(i))
                 for i in range(self.num_measurements)
@@ -365,7 +385,7 @@ class QuantumModel:
         @qml.qnode(device=dev, interface="jax")
         def _q_node():
             self.quantum_circuit(
-                x_data=x, q_params=q_params)
+                q_params=q_params, x_data=x)
 
             if not return_probs:
                 return [
@@ -411,7 +431,7 @@ class HybridModel:
         self.batch_norm = None
         self.components = self._validate_components(
             components=components)
-        
+
     @property
     def name(self):
         """Returns the name of the model class."""
