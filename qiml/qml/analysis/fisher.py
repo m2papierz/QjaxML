@@ -9,6 +9,7 @@ from typing import Dict
 
 import jax
 import jax.numpy as jnp
+from jaxlib.xla_extension import Device
 from jax.scipy.special import logsumexp
 
 import seaborn as sns
@@ -39,7 +40,8 @@ class FisherInformationMatrix:
     def __init__(
         self,
         q_model: QuantumModel,
-        data: jax.Array
+        data: jax.Array,
+        jax_device: Optional[Device] = jax.devices("cuda")[0]
     ) -> None:
         if not isinstance(q_model, QuantumModel):
             raise AttributeError(
@@ -48,9 +50,12 @@ class FisherInformationMatrix:
             )
 
         self._q_model = q_model
-        self._data = data
-        self._num_params = jnp.prod(
-            jnp.array(q_model.params_shape))
+        self._device = jax_device
+
+        # Put data to the target device
+        self._data = jax.device_put(data, jax_device)
+
+        # Compute the FIM and its statistics
         self._fim, self._stats = self._compute_fisher_matrix()
 
     @partial(jax.jit, static_argnums=0)
@@ -161,7 +166,8 @@ class FisherInformationMatrix:
             2 * jnp.pi * jnp.log(dataset_size)))
 
         effective_dims = jnp.squeeze(2 * numerator / denominator)
-        effective_dims = effective_dims / self._num_params
+        effective_dims = effective_dims / jnp.prod(
+            jnp.array(self._q_model.params_shape))
 
         return effective_dims
 
@@ -265,11 +271,13 @@ class FisherInformationMatrix:
         jax.Array
             The averaged Fisher Information Matrix.
         """
-        # Compute the batch of the model parameters
+        # Compute the batch of the model parameters and put it
+        # to the target device
         init_rng = jax.random.PRNGKey(42)
         shape = (self._data.shape[0], *self._q_model.params_shape)
-        q_params = jax.random.normal(
-                init_rng, shape=shape, dtype=jnp.float32)
+        q_params = jax.device_put(
+            jax.random.normal(
+                init_rng, shape=shape, dtype=jnp.float32), self._device)
 
         # Apply the vectorized fisher matrix computation
         matrices = jax.vmap(
