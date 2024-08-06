@@ -127,7 +127,7 @@ class Ansatz(VariationalForm):
     ----------
     n_qubits : int
         Number of qubits in the quantum circuit.
-    parameters_num : int
+    num_params : int
         Number of parameters required by the variational function.
     variational_form : Callable
         User-defined variational form. It can be either a function that accept
@@ -160,12 +160,12 @@ class Ansatz(VariationalForm):
     ...     qml.RX(params[5], wires=[2])
 
     >>> n_qubits = 4
-    >>> parameters_num = 6
+    >>> num_params = 6
     >>> reps = 2
 
     >>> ansatz = Ansatz(
     ...     n_qubits=n_qubits,
-    ...     parameters_num=parameters_num,
+    ...     num_params=num_params,
     ...     variational_form=my_variational_function,
     ...     entanglement='reverse_circular',
     ...     controlled_gate='CNOT',
@@ -183,14 +183,14 @@ class Ansatz(VariationalForm):
     def __init__(
             self,
             n_qubits: int,
-            parameters_num: int,
+            num_params: int,
             variational_form: Union[Callable, List[Tuple[Operator, List[int]]]],
             entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
             controlled_gate: Optional[str] = 'CNOT',
             skip_last_rotations: Optional[bool] = False,
             reps: Optional[int] = 1
     ):
-        self._parameters_num = parameters_num
+        self._num_params = num_params
 
         super().__init__(
             n_qubits=n_qubits,
@@ -204,17 +204,19 @@ class Ansatz(VariationalForm):
                     "The variational_func must accept 'params' as an argument."
                 )
             variational_func = variational_form
+
             self._entanglement = Entangler(
                 n_qubits=n_qubits,
                 c_gate=controlled_gate,
                 entanglement=entanglement
             )
+
         else:
             variational_func = get_func_from_operators(
                 op_list=variational_form
             )
-            self._entanglement = None
             skip_last_rotations = True
+            self._entanglement = None
 
         self._variational_function = variational_func
         self._skip_last_rotations = skip_last_rotations
@@ -229,7 +231,7 @@ class Ansatz(VariationalForm):
             The total number of parameters.
         """
         add_rep = 0 if self._skip_last_rotations else 1
-        return (self._reps + add_rep) * self._parameters_num
+        return (self._reps + add_rep) * self._num_params
 
     def _apply_rotation_layer(
             self, params: jax.Array
