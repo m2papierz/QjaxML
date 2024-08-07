@@ -9,6 +9,7 @@ from typing import Dict
 
 import jax
 import jax.numpy as jnp
+from jaxlib.xla_extension import Device
 from jax.scipy.special import logsumexp
 
 import seaborn as sns
@@ -16,6 +17,7 @@ import matplotlib.pyplot as plt
 
 from qiml.core.state import QuantumModule
 from qiml.core.parameters import QuantumParams
+from qiml.qml.circ.ansatz import SimplifiedTwoDesign
 from qiml.utils.logging import Logger
 
 logger = Logger("fisher.py")
@@ -32,7 +34,7 @@ class FisherInformationMatrix:
 
     Parameters
     ----------
-    q_module : QuantumModel
+    q_module : QuantumModule
         ...
     data : jax.Array
         The data on which to compute the Fisher Information Matrix.
@@ -40,7 +42,8 @@ class FisherInformationMatrix:
     def __init__(
         self,
         q_module: QuantumModule,
-        data: jax.Array
+        data: jax.Array,
+        jax_device: Optional[Device] = jax.devices("cuda")[0]
     ) -> None:
         if not isinstance(q_module, QuantumModule):
             raise AttributeError(
@@ -49,9 +52,12 @@ class FisherInformationMatrix:
             )
 
         self._q_module = q_module
-        self._data = data
-        self._num_params = jnp.prod(
-            jnp.array(q_module.params_shape))
+        self._device = jax_device
+
+        # Put data to the target device
+        self._data = jax.device_put(data, jax_device)
+
+        # Compute the FIM and its statistics
         self._fim, self._stats = self._compute_fisher_matrix()
 
     @partial(jax.jit, static_argnums=0)
@@ -120,6 +126,10 @@ class FisherInformationMatrix:
             proba > 0, jnp.ones_like(proba), jnp.zeros_like(proba))
         one_over_proba = one_over_proba / non_zeros_proba
 
+        # Ravel gradients and concatenate into a single array
+        flat_grads, _ = jax.tree_util.tree_flatten(proba_d)
+        proba_d = jnp.concatenate([jnp.ravel(g) for g in flat_grads])
+
         # Cast, reshape, and transpose matrix to get (n_params, n_params) array
         proba_d = jnp.asarray(proba_d, dtype=proba.dtype)
         proba_d = jnp.reshape(proba_d, shape=(len(proba), -1))
@@ -162,7 +172,8 @@ class FisherInformationMatrix:
             2 * jnp.pi * jnp.log(dataset_size)))
 
         effective_dims = jnp.squeeze(2 * numerator / denominator)
-        effective_dims = effective_dims / self._num_params
+        effective_dims = effective_dims / jnp.sum(jnp.array([jnp.prod(
+            jnp.array(shape)) for shape in self._q_module.params_shape]))
 
         return effective_dims
 
@@ -257,6 +268,40 @@ class FisherInformationMatrix:
             'v': jnp.nanmean(_scale(vs))
         }
 
+    def _init_parameters(self) -> List[QuantumParams]:
+        """
+        Initialize parameters for the quantum module for each data set.
+
+        Returns
+        -------
+        parameters : List[QuantumParams]
+            A list of `QuantumParams` objects containing the initialized
+            parameters for each data point in `self._data`.
+        """
+        random_seed = 0
+
+        parameters = []
+        for i in range(self._data.shape[0]):
+            q_params = QuantumParams()
+
+            # pylint: disable=W0212
+            if isinstance(self._q_module._ansatz, SimplifiedTwoDesign):
+                init_rng = jax.random.PRNGKey(random_seed)
+                q_params["Layer_0"] = [0.1 * jax.random.normal(
+                    init_rng, shape=shape, dtype=jnp.float32)
+                    for shape in self._q_module.params_shape[0]
+                ]
+            else:
+                for i, shape in enumerate(self._q_module.params_shape):
+                    init_rng = jax.random.PRNGKey(random_seed)
+                    q_params[f"Layer_{i}"] = 0.1 * jax.random.normal(
+                        init_rng, shape=shape, dtype=jnp.float32)[0]
+                    random_seed += 1
+
+            parameters.append(q_params)
+
+        return parameters
+
     def _compute_fisher_matrix(self) -> jax.Array:
         """
         Compute the Fisher Information Matrix for the entire dataset.
@@ -266,16 +311,15 @@ class FisherInformationMatrix:
         jax.Array
             The averaged Fisher Information Matrix.
         """
-        # Compute the batch of the model parameters
-        init_rng = jax.random.PRNGKey(42)
-        shape = (self._data.shape[0], *self._q_module.params_shape)
-        q_params = jax.random.normal(
-                init_rng, shape=shape, dtype=jnp.float32)
+        # Initiate the parameters and put them to the target device
+        params = self._init_parameters()
+        q_params = jax.device_put(params, self._device)
 
-        # Apply the vectorized fisher matrix computation
-        matrices = jax.vmap(
-            self._fisher_matrix, in_axes=(0, 0)
-        )(self._data, q_params)
+        # Compute FIM matrices for each parameters and data sets
+        matrices = jnp.array([
+            self._fisher_matrix(x, p)
+            for x, p in zip(self._data, q_params)
+        ])
 
         # Compute mean statistics of the matrices
         stats = self._matrix_statistics(matrices)

@@ -105,10 +105,14 @@ def get_func_from_operators(
     def _variational_func(params):
         rot_counter = 0
         for op, wires in op_list:
-            if len(wires) == 1:
+            if not issubclass(op, ControlledOp):
                 op(params[rot_counter], wires=wires[0])
                 rot_counter += 1
             else:
-                op(wires=wires)
+                if not op == qml.CNOT:
+                    op(params[rot_counter], wires=wires)
+                    rot_counter += 1
+                else:
+                    op(wires=wires)
 
     return _variational_func

@@ -27,7 +27,7 @@ class JaxDataset:
     def __init__(
         self,
         *arrays: jax.Array,
-        jax_device: Optional[Device] = jax.devices("cpu")[0]
+        jax_device: Optional[Device] = jax.devices("cuda")[0]
     ):
         # Ensure all arrays have the same first dimension
         assert all(a.shape[0] == arrays[0].shape[0] for a in arrays), \

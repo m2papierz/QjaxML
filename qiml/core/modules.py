@@ -312,9 +312,9 @@ class QuantumModule:
 
         def _ansatz_params_shape(ansatz):
             """Return tuple shape of ansatz parameters"""
-            if isinstance(ansatz.params_num, int):
-                return (1, ansatz.params_num)
-            return (1, *ansatz.params_num)
+            if isinstance(ansatz.num_params, int):
+                return (1, ansatz.num_params)
+            return (1, *ansatz.num_params)
 
         params_shape = []
         if isinstance(self._ansatz, list):
@@ -392,7 +392,7 @@ class QuantumModule:
 
         @qml.qnode(device=qml.device("default.qubit", self._num_qubits))
         def draw_q_node(data, params):
-            self.quantum_circuit(params, data)
+            self.quantum_circuit(data, params)
             return [
                 qml.expval(self._measurement_op(i))
                 for i in range(self.num_measurements)

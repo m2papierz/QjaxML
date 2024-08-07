@@ -15,7 +15,6 @@ from typing import Optional
 
 import jax
 import jax.numpy as jnp
-from flax.core import FrozenDict
 from jax.tree_util import register_pytree_node_class
 from jax.sharding import NamedSharding
 
@@ -337,13 +336,13 @@ class _ClassicalOptimizer(OptimizerBase):
 
     def _compute_loss(
         self,
-        c_params: FrozenDict[str, Any],
-        batch_stats: FrozenDict[str, Any],
+        c_params: ClassicalParams,
+        batch_stats: BatchStats,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
         training: bool,
         loss_scale: LossScale
-    ):
+    ) -> Tuple[float, ClassicalUpdates]:
         """Compute the loss for a batch of data."""
         logits, updates = self.module(
             c_params=c_params,
@@ -414,7 +413,8 @@ class _ClassicalOptimizer(OptimizerBase):
             lambda x: jnp.mean(x, axis=0), outputs['grads'])
 
         # Update the model state with the mean gradients
-        module_state = module_state.apply_gradients(grads=mean_grads)
+        module_state = module_state.apply_gradients(
+            grads=mean_grads)
 
         # If using batch normalization, update the batch statistics
         if self.module.batch_norm:
@@ -479,10 +479,10 @@ class _QuantumOptimizer(OptimizerBase):
 
     def _compute_loss(
         self,
-        q_params: FrozenDict[str, Any],
+        q_params: QuantumParams,
         batch_xs: jax.Array,
         batch_ys: jax.Array
-    ):
+    ) -> float:
         """Compute the loss for a batch of data."""
         logits = self.module(
             q_params=q_params, x=batch_xs, return_probs=False)
