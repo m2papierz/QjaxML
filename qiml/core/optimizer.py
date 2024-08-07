@@ -15,7 +15,6 @@ from typing import Optional
 
 import jax
 import jax.numpy as jnp
-from flax.core import FrozenDict
 from jax.tree_util import register_pytree_node_class
 from jax.sharding import NamedSharding
 
