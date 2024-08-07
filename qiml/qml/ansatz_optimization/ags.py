@@ -10,10 +10,10 @@ import jax
 import numpy as np
 from jaxlib.xla_extension import Device
 
-from qiml.core.model import QuantumModel
+from qiml.core.modules import QuantumModule
+from qiml.qml.circ.ansatz import Ansatz
 from qiml.qml.circ.data_encoding import AngleEmbedding
 from qiml.qml.circ.data_encoding import FeatureMap
-from qiml.qml.circ.ansatz import Ansatz
 from qiml.qml.analysis.fisher import FisherInformationMatrix
 
 from qiml.qml.ansatz_optimization.tape import OperationsTape
@@ -103,12 +103,12 @@ class AnsatzGeneticSearch:
         )
 
         # Instantiate quantum model with created ansatz
-        q_model = QuantumModel(
+        q_module = QuantumModule(
             self._num_qubits, ansatz=ansatz, feature_map=self._f_map)
 
         # Create Fisher Information Matrix
         fim = FisherInformationMatrix(
-            q_model=q_model, data=self._dataset, jax_device=self._device)
+            q_module=q_module, data=self._dataset, jax_device=self._device)
 
         # Retrieve statistics from the FIM and compute the objectives
         return _objectives(**fim.get_stats())
