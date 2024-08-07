@@ -28,6 +28,8 @@ from qiml.core.parameters import QuantumParams
 from qiml.utils.mixed_precision import LossScale
 from qiml.utils.mixed_precision import set_amp_policy
 
+from qiml.qml.circ.ansatz import SimplifiedTwoDesign
+
 # pylint: disable=E1101
 # pylint: disable=E1136
 # pylint: disable=E1133
@@ -355,11 +357,20 @@ class QuantumModuleState(PyTreeNode):
             Initialized quantum model parameters.
         """
         q_params = QuantumParams()
-        for i, shape in enumerate(q_module.params_shape):
+
+        # pylint: disable=W0212
+        if isinstance(q_module._ansatz, SimplifiedTwoDesign):
             init_rng = jax.random.PRNGKey(random_seed)
-            q_params[f"Layer_{i}"] = 0.1 * jax.random.normal(
-                init_rng, shape=shape, dtype=jnp.float32)[0]
-            random_seed += 1
+            q_params["Layer_0"] = [0.1 * jax.random.normal(
+                init_rng, shape=shape, dtype=jnp.float32)
+                for shape in q_module.params_shape[0]
+            ]
+        else:
+            for i, shape in enumerate(q_module.params_shape):
+                init_rng = jax.random.PRNGKey(random_seed)
+                q_params[f"Layer_{i}"] = 0.1 * jax.random.normal(
+                    init_rng, shape=shape, dtype=jnp.float32)[0]
+                random_seed += 1
 
         return q_params, random_seed
 

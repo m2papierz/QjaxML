@@ -26,7 +26,7 @@ from qiml.core.parameters import ModuleComponents
 from qiml.qml.circ.ansatz import VariationalForm
 from qiml.qml.circ.data_encoding import FeatureMap
 from qiml.qml.circ.data_encoding import AmplitudeEmbedding
-
+from qiml.qml.circ.ansatz import SimplifiedTwoDesign
 from qiml.utils.logging import Logger
 
 logger = Logger("modules.py")
@@ -222,24 +222,47 @@ class QuantumModule:
         num_measurements: Optional[int] = 1,
         data_reuploading: Optional[bool] = False
     ):
-        # Validate measurement operation
         if not self._is_valid_measurement_op(measurement_op):
-            raise ValueError()
+            raise ValueError(
+                "Invalid measurement operation provided."
+            )
 
-        # Validate if data reuploading is possible
         if data_reuploading and isinstance(feature_map, AmplitudeEmbedding):
-            raise ValueError()
+            raise ValueError(
+                "Data reuploading is not supported with AmplitudeEmbedding "
+                "feature map."
+            )
 
         if feature_map is None and data_reuploading:
-            raise ValueError()
+            raise ValueError(
+                "Data reuploading requires a feature map to be provided."
+            )
 
-        if isinstance(ansatz, list) and num_layers != 1:
+        if isinstance(ansatz, SimplifiedTwoDesign) and num_layers != 1:
             logger.warning(
-                "If the list of ansatz is provided, the number of "
-                "layers is defined by the number of ansatz in the list. "
-                "Setting num_layers parameter to 1."
+                "For SimplifiedTwoDesign the number of layers needs to "
+                "be defined during the class instantiation. Setting the "
+                "num_layers to 1."
             )
             num_layers = 1
+
+        if isinstance(ansatz, list):
+            if num_layers != 1:
+                logger.warning(
+                    "If the list of ansatz is provided, the number of "
+                    "layers is defined by the number of ansatz in the list. "
+                    "Setting num_layers parameter to 1."
+                )
+                num_layers = 1
+            if any(isinstance(a, SimplifiedTwoDesign) for a in ansatz):
+                logger.warning(
+                    "For SimplifiedTwoDesign the number of layers needs to "
+                    "be defined during the class instantiation, hence one "
+                    "cannot provide the list of SimplifiedTwoDesign ansatz. "
+                    "Setting ansatz to the first SimplifiedTwoDesign instance "
+                    "in the list."
+                )
+                ansatz = ansatz[0]
 
         self._num_qubits = num_qubits
         self._ansatz = ansatz
@@ -284,6 +307,9 @@ class QuantumModule:
         List[Tuple[int]]
             The shape of the model parameters for all module ansatz.
         """
+        if isinstance(self._ansatz, SimplifiedTwoDesign):
+            return [self._ansatz.num_params]
+
         def _ansatz_params_shape(ansatz):
             """Return tuple shape of ansatz parameters"""
             if isinstance(ansatz.params_num, int):
@@ -366,7 +392,7 @@ class QuantumModule:
 
         @qml.qnode(device=qml.device("default.qubit", self._num_qubits))
         def draw_q_node(data, params):
-            self.quantum_circuit(data, params)
+            self.quantum_circuit(params, data)
             return [
                 qml.expval(self._measurement_op(i))
                 for i in range(self.num_measurements)
@@ -409,7 +435,7 @@ class QuantumModule:
         @qml.qnode(device=dev, interface="jax")
         def _q_node():
             self.quantum_circuit(
-                x_data=x, q_params=q_params)
+                q_params=q_params, x_data=x)
 
             if not return_probs:
                 return [
