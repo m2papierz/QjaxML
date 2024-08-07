@@ -22,13 +22,13 @@ from jax.sharding import NamedSharding
 from qiml.core.modules import Module
 from qiml.core.modules import ModuleType
 from qiml.core.modules import ClassicalModule
-from qiml.core.modules import QuantumModel
-from qiml.core.modules import HybridModel
+from qiml.core.modules import QuantumModule
+from qiml.core.modules import HybridModule
 
 from qiml.core.state import ModuleState
 from qiml.core.state import ClassicalModuleState
-from qiml.core.state import QuantumModelState
-from qiml.core.state import HybridModelState
+from qiml.core.state import QuantumModuleState
+from qiml.core.state import HybridModuleState
 
 from qiml.core.parameters import ClassicalParams
 from qiml.core.parameters import BatchStats
@@ -41,6 +41,7 @@ from qiml.utils.checkpoint import save_checkpoint
 from qiml.utils.logging import Logger
 
 # pylint: disable=E0202
+# pylint: disable=W0221
 
 
 class OptimizerBase:
@@ -334,7 +335,7 @@ class _ClassicalOptimizer(OptimizerBase):
             self._backward_pass = jax.jit(self._backward_pass)
             self._apply_updates = jax.jit(self._apply_updates)
 
-    def _compute_loss(  # pylint: disable=W0221
+    def _compute_loss(
         self,
         c_params: FrozenDict[str, Any],
         batch_stats: FrozenDict[str, Any],
@@ -435,9 +436,9 @@ class _QuantumOptimizer(OptimizerBase):
 
     Parameters
     ----------
-    model : QuantumModel
+    module : QuantumModule
         The quantum model to be optimized.
-    model_state : QuantumModelState
+    module_state : QuantumModuleState
         The state of the quantum model.
     loss_fn : Callable
         Loss function to be used.
@@ -452,8 +453,8 @@ class _QuantumOptimizer(OptimizerBase):
     """
     def __init__(
         self,
-        model: QuantumModel,
-        model_state: QuantumModelState,
+        module: QuantumModule,
+        module_state: QuantumModuleState,
         loss_fn: Callable,
         jitted: bool,
         logger: Optional[Logger] = None,
@@ -461,8 +462,8 @@ class _QuantumOptimizer(OptimizerBase):
         sharding: Optional[NamedSharding] = None
     ) -> None:
         super().__init__(
-            model=model,
-            model_state=model_state,
+            module=module,
+            module_state=module_state,
             loss_fn=loss_fn,
             jitted=jitted,
             logger=logger,
@@ -476,14 +477,14 @@ class _QuantumOptimizer(OptimizerBase):
             self._backward_pass = jax.jit(self._backward_pass)
             self._apply_updates = jax.jit(self._apply_updates)
 
-    def _compute_loss(  # pylint: disable=W0221
+    def _compute_loss(
         self,
         q_params: FrozenDict[str, Any],
         batch_xs: jax.Array,
         batch_ys: jax.Array
     ):
         """Compute the loss for a batch of data."""
-        logits = self.model(
+        logits = self.module(
             q_params=q_params, x=batch_xs, return_probs=False)
 
         return self._loss_fn(logits, batch_ys).mean()
@@ -492,11 +493,11 @@ class _QuantumOptimizer(OptimizerBase):
         self,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
-        model_state: QuantumModelState
+        module_state: QuantumModuleState
     ) -> float:
         """Compute the validation loss for a batch of data."""
-        return self._compute_loss(
-            q_params=model_state.q_params,
+        return self._compute_loss(  # pylint: disable=E1102
+            q_params=module_state.q_params,
             batch_xs=batch_xs,
             batch_ys=batch_ys
         )
@@ -505,7 +506,7 @@ class _QuantumOptimizer(OptimizerBase):
         self,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
-        model_state: QuantumModelState
+        module_state: QuantumModuleState
     ) -> Dict[str, Any]:
         """Perform the backward pass and compute gradients."""
         # Define the gradients computation function
@@ -514,7 +515,7 @@ class _QuantumOptimizer(OptimizerBase):
 
         # Compute gradients and the loss value for the batch of data
         loss, grads = grad_fn(
-            model_state.q_params,
+            module_state.q_params,
             batch_xs=batch_xs,
             batch_ys=batch_ys
         )
@@ -523,18 +524,18 @@ class _QuantumOptimizer(OptimizerBase):
 
     def _apply_updates(
         self,
-        model_state: QuantumModelState,
+        module_state: QuantumModuleState,
         outputs: dict[str, Any],
-    ) -> QuantumModelState:
+    ) -> QuantumModuleState:
         """Apply updates to the model state."""
         # Compute the mean of the gradients across the batch
         mean_grads = jax.tree.map(
             lambda x: jnp.mean(x, axis=0), outputs['grads'])
 
         # Update the model state with the mean gradients
-        model_state = model_state.apply_gradients(grads=mean_grads)
+        module_state = module_state.apply_gradients(grads=mean_grads)
 
-        return model_state
+        return module_state
 
 
 @register_pytree_node_class
@@ -544,9 +545,9 @@ class _HybridOptimizer(OptimizerBase):
 
     Parameters
     ----------
-    model : HybridModel
+    module : HybridModule
         The hybrid model to be optimized.
-    model_state : HybridModelState
+    module_state : HybridModuleState
         The state of the hybrid model.
     loss_fn : Callable
         Loss function to be used.
@@ -561,8 +562,8 @@ class _HybridOptimizer(OptimizerBase):
     """
     def __init__(
         self,
-        model: HybridModel,
-        model_state: HybridModelState,
+        module: HybridModule,
+        module_state: HybridModuleState,
         loss_fn: Callable,
         jitted: bool,
         logger: Optional[Logger] = None,
@@ -586,7 +587,7 @@ class _HybridOptimizer(OptimizerBase):
             self._backward_pass = jax.jit(self._backward_pass)
             self._apply_updates = jax.jit(self._apply_updates)
 
-    def _compute_loss(  # pylint: disable=W0221
+    def _compute_loss(
         self,
         c_params: ClassicalParams,
         q_params: QuantumParams,
@@ -619,7 +620,7 @@ class _HybridOptimizer(OptimizerBase):
         self,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
-        module_state: HybridModelState
+        module_state: HybridModuleState
     ) -> float:
         """Compute the validation loss for a batch of data."""
         return self._compute_loss(
@@ -636,7 +637,7 @@ class _HybridOptimizer(OptimizerBase):
         self,
         batch_xs: jax.Array,
         batch_ys: jax.Array,
-        module_state: HybridModelState,
+        module_state: HybridModuleState,
     ) -> Dict[str, Any]:
         """Perform the backward pass and compute gradients."""
         # Define the gradients computation function
@@ -663,9 +664,9 @@ class _HybridOptimizer(OptimizerBase):
 
     def _apply_updates(
         self,
-        module_state: HybridModelState,
+        module_state: HybridModuleState,
         outputs: Dict[str, Any],
-    ) -> HybridModelState:
+    ) -> HybridModuleState:
         """Apply updates to the model state."""
         # Compute the mean of the gradients across the batch
         mean_c_grads = jax.tree.map(
@@ -681,9 +682,10 @@ class _HybridOptimizer(OptimizerBase):
         if self.module.batch_norm:
             mean_updates = jax.tree.map(
                 lambda x: jnp.mean(x, axis=0), outputs["updates"])
+            batch_stats = BatchStats(params=mean_updates.get(
+                    "batch_stats", module_state.batch_stats))
             module_state = module_state.replace(
-                batch_stats=mean_updates.get(
-                    "batch_stats", module_state.batch_stats)
+                batch_stats=batch_stats
             )
 
         return module_state
@@ -734,7 +736,7 @@ class ParametersOptimizer:
         }
 
         # Retrieve the appropriate optimizer class based on the model type
-        optimizer_class = optimizer_mapping.get(module_state.model_type)
+        optimizer_class = optimizer_mapping.get(module_state.module_type)
 
         # Create an instance of the selected optimizer class
         instance = super(ParametersOptimizer, cls).__new__(optimizer_class)

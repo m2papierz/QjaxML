@@ -16,8 +16,8 @@ from flax.serialization import from_bytes
 from qiml.core.modules import ModuleType
 from qiml.core.state import ModuleState
 from qiml.core.state import ClassicalModuleState
-from qiml.core.state import QuantumModelState
-from qiml.core.state import HybridModelState
+from qiml.core.state import QuantumModuleState
+from qiml.core.state import HybridModuleState
 from qiml.utils.logging import Logger
 
 checkpoint_logging = Logger("checkpoint")
@@ -241,7 +241,7 @@ def load_checkpoint(
         if q_optimizer is None:
             raise ValueError("Optimizer for the quantum model is required.")
 
-        model_state = QuantumModelState(
+        model_state = QuantumModuleState(
             q_module=state.q_module,
             q_optimizer=q_optimizer,
             **d_state
@@ -255,7 +255,7 @@ def load_checkpoint(
                 "are required."
             )
 
-        model_state = HybridModelState(
+        model_state = HybridModuleState(
             h_module=state.h_module,
             c_optimizer=c_optimizer,
             q_optimizer=q_optimizer,
