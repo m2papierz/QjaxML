@@ -13,7 +13,6 @@ import jax
 import flax
 import jax.numpy as jnp
 import pennylane as qml
-from flax.core import FrozenDict
 from jax.tree_util import register_pytree_node_class
 
 from qiml.core.parameters import ClassicalParams
@@ -29,7 +28,7 @@ from qiml.qml.circ.data_encoding import AmplitudeEmbedding
 
 
 @register_pytree_node_class
-class ModelType:
+class ModuleType:
     """
     Class for different types of models.
 
@@ -63,9 +62,9 @@ class ModelType:
         return cls(*children, **aux_data)
 
 
-class ClassicalModel:
+class ClassicalModule:
     """
-    Represents a classical neural network model.
+    Represents a classical model module.
 
     Attributes
     ----------
@@ -119,19 +118,19 @@ class ClassicalModel:
 
     def forward_pass(
         self,
-        c_params: FrozenDict[str, Any],
-        batch_stats: FrozenDict[str, Any],
+        c_params: ClassicalParams,
+        batch_stats: BatchStats,
         x: jax.Array,
         training: bool
-    ) -> Tuple[jax.Array, Union[dict[str, jax.Array], None]]:
+    ) -> Tuple[jax.Array, Union[dict[str, Any], None]]:
         """
         Performs a forward pass through the model.
 
         Parameters
         ----------
-        c_params : FrozenDict[str, Any]
+        c_params : ClassicalParams
             Parameters of the classical model.
-        batch_stats : FrozenDict[str, Any]
+        batch_stats : BatchStats
             Batch normalization statistics.
         x : jax.Array
             Input array to the model.
@@ -140,7 +139,7 @@ class ClassicalModel:
 
         Returns
         -------
-        Tuple[jax.Array, Union[dict[str, jax.Array], None]]
+        Tuple[jax.Array, Union[dict[str, Any], None]]
             The output of the model and optionally updated batch statistics.
         """
         updates = None
@@ -148,22 +147,28 @@ class ClassicalModel:
         if self.batch_norm:
             if training:
                 c_out, updates = self.module.apply(
-                    {'params': c_params, 'batch_stats': batch_stats},
+                    {
+                        'params': c_params.as_dict(),
+                        'batch_stats': batch_stats.as_dict()
+                    },
                     x, train=training, mutable=['batch_stats'])
             else:
                 c_out = self.module.apply(
-                    {'params': c_params, 'batch_stats': batch_stats},
+                    {
+                        'params': c_params.as_dict(),
+                        'batch_stats': batch_stats.as_dict()
+                    },
                     x, train=training, mutable=False)
         else:
             c_out = self.module.apply(
-                {'params': c_params}, x, train=training)
+                {'params': c_params.as_dict()}, x, train=training)
 
-        return jax.numpy.array(c_out), updates
+        return jnp.array(c_out), updates
 
     def __call__(
         self,
-        c_params: FrozenDict[str, Any],
-        batch_stats: FrozenDict[str, Any],
+        c_params: ClassicalParams,
+        batch_stats: BatchStats,
         x: jax.Array,
         training: bool
     ):
@@ -178,7 +183,7 @@ class ClassicalModel:
         )
 
 
-class QuantumModel:
+class QuantumModule:
     """
     Represents a quantum model with configurable properties and methods for
     constructing and simulating quantum circuits.
@@ -276,7 +281,7 @@ class QuantumModel:
     def quantum_circuit(
         self,
         x_data: jax.Array,
-        q_params: jax.Array
+        q_params: QuantumParams
     ) -> None:
         """
         Constructs the quantum circuit for given data and parameters.
@@ -285,7 +290,7 @@ class QuantumModel:
         ----------
         x_data : jax.Array
             Input data to the quantum circuit.
-        q_params : jax.Array
+        q_params : QuantumParams
             Parameters for the quantum circuit.
         """
         if not self._data_reuploading:
@@ -302,7 +307,7 @@ class QuantumModel:
 
     def draw_circuit(
         self,
-        q_params: jax.Array,
+        q_params: QuantumParams,
         device_expansion: bool = False
     ) -> None:
         """
@@ -310,7 +315,7 @@ class QuantumModel:
 
         Parameters
         ----------
-        q_params : jax.Array
+        q_params : QuantumParams
             Parameters for the quantum circuit.
         device_expansion : bool, optional
             Whether to use device expansion strategy, by default False.
@@ -338,7 +343,7 @@ class QuantumModel:
 
     def forward_pass(
         self,
-        q_params: jax.Array,
+        q_params: QuantumParams,
         x: jax.Array,
         return_probs: Optional[bool] = False
     ) -> jax.Array:
@@ -347,7 +352,7 @@ class QuantumModel:
 
         Parameters
         ----------
-        q_params : jax.Array
+        q_params : QuantumParams
             Parameters for the quantum circuit.
         x : jax.Array
             Input data to the quantum model.
@@ -379,7 +384,7 @@ class QuantumModel:
 
     def __call__(
         self,
-        q_params: jax.Array,
+        q_params: QuantumParams,
         x: jax.Array,
         return_probs: Optional[bool] = False
     ):
@@ -400,18 +405,18 @@ class HybridModel:
 
     Attributes
     ----------
-    components : list[Union[QuantumModel, ClassicalModel]]
+    components : list[Union[QuantumModel, ClassicalModule]]
         List of components in the hybrid model, which can be
         either quantum or classical models.
     """
     def __init__(
         self,
-        components: list[Union[QuantumModel, ClassicalModel]]
+        components: list[Union[QuantumModel, ClassicalModule]]
     ):
         self.batch_norm = None
         self.components = self._validate_components(
             components=components)
-        
+
     @property
     def name(self):
         """Returns the name of the model class."""
@@ -419,27 +424,27 @@ class HybridModel:
 
     def _validate_components(
         self,
-        components: list[Union[QuantumModel, ClassicalModel]]
-    ) -> list[Union[QuantumModel, ClassicalModel]]:
+        components: list[Union[QuantumModel, ClassicalModule]]
+    ) -> list[Union[QuantumModel, ClassicalModule]]:
         """
         Validates the components of the hybrid model to ensure there
-        is at least one QuantumModel and one ClassicalModel.
+        is at least one QuantumModel and one ClassicalModule.
 
         Parameters
         ----------
-        components : list[Union[QuantumModel, ClassicalModel]]
+        components : list[Union[QuantumModel, ClassicalModule]]
             List of components in the hybrid model.
 
         Returns
         -------
-        list[Union[QuantumModel, ClassicalModel]]
+        list[Union[QuantumModel, ClassicalModule]]
             The validated list of components.
 
         Raises
         ------
         ValueError
             If the components do not include at least one
-            QuantumModel and one ClassicalModel.
+            QuantumModel and one ClassicalModule.
         """
         has_classical = False
         has_quantum = False
@@ -447,7 +452,7 @@ class HybridModel:
         for component in components:
             if isinstance(component, QuantumModel):
                 has_quantum = True
-            elif isinstance(component, ClassicalModel):
+            elif isinstance(component, ClassicalModule):
                 has_classical = True
                 self.batch_norm = component.batch_norm
 
@@ -460,7 +465,7 @@ class HybridModel:
 
         if not has_classical:
             raise ValueError(
-                "At least one ClassicalModel component is neccessary.")
+                "At least one ClassicalModule component is neccessary.")
 
         return components
 
@@ -505,7 +510,7 @@ class HybridModel:
         c_count, q_count = 0, 0
         for idx, m in enumerate(self.components):
             # Run the forward pass for the classical model
-            if isinstance(m, ClassicalModel):
+            if isinstance(m, ClassicalModule):
                 # Unpack the classical parameters
                 params = c_params[
                     f"{ModelType.CLASSICAL}_{c_count}"]
@@ -570,4 +575,4 @@ class HybridModel:
         )
 
 
-Model = Union[ClassicalModel, QuantumModel, HybridModel]
+Module = Union[ClassicalModule, QuantumModel, HybridModel]
