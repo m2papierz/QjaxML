@@ -1,29 +1,25 @@
 """
 Module providing classes for handling quantum, calssical and hybrid
-models parameters.
+modules parameters.
 """
 from typing import Union
-from typing import Any
 
-import jax
 import jmp
+import jax
 import jax.numpy as jnp
+from jax.sharding import NamedSharding
 
 import optax
 from optax import OptState
 from optax import GradientTransformation
 
-from flax.core import FrozenDict
 from flax.struct import field
 from flax.struct import PyTreeNode
-from flax.core import FrozenDict
-from jax.sharding import NamedSharding
-from flax.linen.fp8_ops import OVERWRITE_WITH_GRADIENT as OWG
 
-from qiml.core.model import ModelType
-from qiml.core.model import ClassicalModel
-from qiml.core.model import QuantumModel
-from qiml.core.model import HybridModel
+from qiml.core.modules import ModuleType
+from qiml.core.modules import ClassicalModule
+from qiml.core.modules import QuantumModule
+from qiml.core.modules import HybridModule
 
 from qiml.core.parameters import ClassicalParams
 from qiml.core.parameters import BatchStats
@@ -34,25 +30,30 @@ from qiml.utils.mixed_precision import set_amp_policy
 
 from qiml.qml.circ.ansatz import SimplifiedTwoDesign
 
+# pylint: disable=E1101
+# pylint: disable=E1136
+# pylint: disable=E1133
+# pylint: disable=W0223
 
-class ClassicalModelState(PyTreeNode):
+
+class ClassicalModuleState(PyTreeNode):
     """
     Represents the state of a classical model. Handles gradients
-    application and storing of ClassicalModel parameters.
+    application and storing of ClassicalModule parameters.
 
     Attributes
     ----------
-    model_type : ModelType
+    module_type : ModuleType
         The type of model, fixed to 'CLASSICAL'.
     step : Union[int, jax.Array]
         Current training step.
     random_seed : Union[int, jax.Array]
         Random seed for reproducibility.
-    c_module : ClassicalModel
+    c_module : ClassicalModule
         The classical model module.
-    c_params : FrozenDict[str, Any]
+    c_params : ClassicalParams
         Parameters of the classical model.
-    batch_stats : FrozenDict[str, Any]
+    batch_stats : BatchStats
         Batch statictics for bathc normalization.
     c_optimizer : GradientTransformation
         Optimizer for classical model parameters.
@@ -63,12 +64,12 @@ class ClassicalModelState(PyTreeNode):
     loss_scale : LossScale
         Loss scale for mixed-precision training.
     """
-    model_type: ModelType
+    module_type: ModuleType
     step: Union[int, jax.Array]
     random_seed: Union[int, jax.Array]
-    c_module: ClassicalModel = field(pytree_node=False)
-    c_params: FrozenDict[str, Any] = field(pytree_node=True)
-    batch_stats: FrozenDict[str, Any] = field(pytree_node=True)
+    c_module: ClassicalModule = field(pytree_node=False)
+    c_params: ClassicalParams = field(pytree_node=True)
+    batch_stats: BatchStats = field(pytree_node=True)
     c_optimizer: GradientTransformation = field(pytree_node=False)
     c_opt_state: OptState = field(pytree_node=True)
     amp_policy: jmp.Policy = field(pytree_node=False)
@@ -86,16 +87,16 @@ class ClassicalModelState(PyTreeNode):
 
     @staticmethod
     def init_parameters(
-        c_module: ClassicalModel,
+        c_module: ClassicalModule,
         random_seed: int,
         amp_policy: jmp.Policy
-    ) -> tuple[FrozenDict[str, Any]]:
+    ) -> tuple[ClassicalParams, BatchStats]:
         """
         Initializes classical model parameters and batch statistics.
 
         Parameters:
         -----------
-        c_module : ClassicalModel
+        c_module : ClassicalModule
             Module containing the classical model.
         random_seed : int
             Random seed for reproducibility.
@@ -104,7 +105,7 @@ class ClassicalModelState(PyTreeNode):
 
         Returns:
         --------
-        tuple[FrozenDict[str, Any]]
+        tuple[ClassicalParams, BatchStats]
             Tuple containing initialized parameters and batch statistics.
         """
         inp_rng, init_rng = jax.random.split(
@@ -123,26 +124,27 @@ class ClassicalModelState(PyTreeNode):
                 init_rng, aux_inp, train=False)
             params, batch_stats = variables['params'], None
 
-        params = params['params'] if OWG in params else params
-
         params = amp_policy.cast_to_param(params)
         batch_stats = amp_policy.cast_to_param(batch_stats)
+
+        params = ClassicalParams(params=params)
+        batch_stats = BatchStats(params=batch_stats)
 
         return params, batch_stats
 
     @classmethod
     def create(
         cls, *,
-        c_module: ClassicalModel,
+        c_module: ClassicalModule,
         c_optimizer: GradientTransformation,
         amp_policy: jmp.Policy = None
-    ) -> "ClassicalModelState":
+    ) -> "ClassicalModuleState":
         """
-        Creates a new instance of ClassicalModelState.
+        Creates a new instance of ClassicalModuleState.
 
         Parameters:
         -----------
-        c_module : ClassicalModel
+        c_module : ClassicalModule
             Module containing the classical model.
         c_optimizer : GradientTransformation
             Optimizer for classical model parameters.
@@ -151,8 +153,8 @@ class ClassicalModelState(PyTreeNode):
 
         Returns:
         --------
-        ClassicalModelState
-            Initialized instance of ClassicalModelState.
+        ClassicalModuleState
+            Initialized instance of ClassicalModuleState.
         """
         random_seed = 0
 
@@ -172,7 +174,7 @@ class ClassicalModelState(PyTreeNode):
 
         # Return the initialized model state instance
         return cls(
-            model_type=ModelType.CLASSICAL,
+            module_type=ModuleType.CLASSICAL,
             step=0,
             random_seed=random_seed,
             c_module=c_module,
@@ -184,14 +186,14 @@ class ClassicalModelState(PyTreeNode):
             loss_scale=loss_scale
         )
 
-    def sample_parameters(self) -> "ClassicalModelState":
+    def sample_parameters(self) -> "ClassicalModuleState":
         """
         Samples new classical model parameters.
 
         Returns:
         --------
-        ClassicalModelState
-            Updated ClassicalModelState instance with sampled
+        ClassicalModuleState
+            Updated ClassicalModuleState instance with sampled
             classical parameters.
         """
         random_seed = self.random_seed + 1
@@ -209,46 +211,39 @@ class ClassicalModelState(PyTreeNode):
 
     def apply_gradients(
         self,
-        grads: FrozenDict[str, Any]
-    ) -> "ClassicalModelState":
+        grads: ClassicalParams
+    ) -> "ClassicalModuleState":
         """
         Applies gradients to update classical model parameters.
 
         Parameters:
         -----------
-        grads : FrozenDict[str, Any]
+        grads : ClassicalParams
             Gradient dictionary for classical model.
 
         Returns:
         --------
-        ClassicalModelState
-            Updated ClassicalModelState instance with applied gradients.
+        ClassicalModuleState
+            Updated ClassicalModuleState instance with applied gradients.
         """
-        if OWG in grads:
-            grads_with_opt = grads['params']
-            params_with_opt = self.c_params['params']
-        else:
-            grads_with_opt = grads
-            params_with_opt = self.c_params
-
         # Apply grads scalling if valid
         if self.loss_scale is not None:
-            grads_with_opt = self.loss_scale.unscale(grads_with_opt)
-            grads_finite = jmp.all_finite(grads_with_opt)
+            grads = self.loss_scale.unscale(grads)
+            grads_finite = jmp.all_finite(grads)
             loss_scale = self.loss_scale.adjust(grads_finite)
 
             # If gradients are finite, apply the updates
             def update_if_finite(_):
                 updates, new_opt_state = self.c_optimizer.update(
-                    grads_with_opt, self.c_opt_state, params_with_opt)
-                params_with_opt = optax.apply_updates(params_with_opt, updates)
-                return params_with_opt, new_opt_state
+                    grads, self.c_opt_state, self.c_params)
+                new_params = optax.apply_updates(self.c_params, updates)
+                return new_params, new_opt_state
 
             # If gradients are not finite, skip applying the updates
             def skip_update(_):
-                return params_with_opt, self.c_opt_state
+                return self.c_params, self.c_opt_state
 
-            params_with_opt, new_opt_state = jax.lax.cond(
+            new_params, new_opt_state = jax.lax.cond(
                 grads_finite,
                 update_if_finite,
                 skip_update,
@@ -259,13 +254,8 @@ class ClassicalModelState(PyTreeNode):
 
             # If no loss scale is used, apply gradients directly
             updates, new_opt_state = self.c_optimizer.update(
-                grads_with_opt, self.c_opt_state, params_with_opt)
-            params_with_opt = optax.apply_updates(params_with_opt, updates)
-
-        if OWG in grads:
-            new_params = {'params': params_with_opt, OWG: grads[OWG]}
-        else:
-            new_params = params_with_opt
+                grads, self.c_opt_state, self.c_params)
+            new_params = optax.apply_updates(self.c_params, updates)
 
         return self.replace(
             step=self.step + 1,
@@ -277,9 +267,9 @@ class ClassicalModelState(PyTreeNode):
     def shard(
         self,
         sharding: NamedSharding
-    ) -> "ClassicalModelState":
+    ) -> "ClassicalModuleState":
         """
-        Shards the current ClassicalModelState instance across
+        Shards the current ClassicalModuleState instance across
         specified devices.
 
         Parameters
@@ -290,7 +280,7 @@ class ClassicalModelState(PyTreeNode):
 
         Returns
         -------
-        ClassicalModelState
+        ClassicalModuleState
             The sharded state distributed according to the provided
             sharding configuration.
         """
@@ -301,20 +291,20 @@ class ClassicalModelState(PyTreeNode):
         return c_state_sharded
 
 
-class QuantumModelState(PyTreeNode):
+class QuantumModuleState(PyTreeNode):
     """
     Represents the state of a quantum model. Handles gradients
-    application and storing of QuantumModel parameters.
+    application and storing of QuantumModule parameters.
 
     Attributes
     ----------
-    model_type : ModelType
+    module_type : ModuleType
         The type of model, fixed to 'QUANTUM'.
     step : Union[int, jax.Array]
         Current training step.
     random_seed : Union[int, jax.Array]
         Random seed for reproducibility.
-    q_module : QuantumModel
+    q_module : QuantumModule
         The quantum model module.
     q_params : jax.Array
         Parameters of the quantum model.
@@ -326,11 +316,11 @@ class QuantumModelState(PyTreeNode):
         Loss scale for mixed-precision training,
         None for quantum model.
     """
-    model_type: ModelType
+    module_type: ModuleType
     step: Union[int, jax.Array]
     random_seed: Union[int, jax.Array]
-    q_module: QuantumModel = field(pytree_node=False)
-    q_params: jax.Array = field(pytree_node=True)
+    q_module: QuantumModule = field(pytree_node=False)
+    q_params: QuantumParams = field(pytree_node=True)
     q_optimizer: GradientTransformation = field(pytree_node=False)
     q_opt_state: OptState = field(pytree_node=True)
     amp_policy: jmp.Policy = None
@@ -348,63 +338,67 @@ class QuantumModelState(PyTreeNode):
 
     @staticmethod
     def init_parameters(
-        q_module: QuantumModel,
+        q_module: QuantumModule,
         random_seed: int
-    ) -> jax.Array:
+    ) -> QuantumParams:
         """
         Initializes quantum model parameters.
 
         Parameters:
         -----------
-        q_module : QuantumModel
+        q_module : QuantumModule
             Module containing the quantum model.
         random_seed : int
             Random seed for reproducibility.
 
         Returns:
         --------
-        jax.Array
+        QuantumParams
             Initialized quantum model parameters.
         """
-        init_rng = jax.random.PRNGKey(random_seed)
+        q_params = QuantumParams()
 
         # pylint: disable=W0212
         if isinstance(q_module._ansatz, SimplifiedTwoDesign):
-            q_params = [[0.1 * jax.random.normal(
+            init_rng = jax.random.PRNGKey(random_seed)
+            q_params["Layer_0"] = [0.1 * jax.random.normal(
                 init_rng, shape=shape, dtype=jnp.float32)
-                for shape in q_module.params_shape
-            ]]
+                for shape in q_module.params_shape[0]
+            ]
         else:
-            q_params = 0.1 * jax.random.normal(
-                init_rng, shape=q_module.params_shape, dtype=jnp.float32)
+            for i, shape in enumerate(q_module.params_shape):
+                init_rng = jax.random.PRNGKey(random_seed)
+                q_params[f"Layer_{i}"] = 0.1 * jax.random.normal(
+                    init_rng, shape=shape, dtype=jnp.float32)[0]
+                random_seed += 1
 
-        return q_params
+        return q_params, random_seed
 
     @classmethod
     def create(
         cls, *,
-        q_module: QuantumModel,
+        q_module: QuantumModule,
         q_optimizer: GradientTransformation
-    ) -> "QuantumModelState":
+    ) -> "QuantumModuleState":
         """
-        Creates a new instance of QuantumModelState.
+        Creates a new instance of QuantumModuleState.
 
         Parameters:
         -----------
-        q_module : QuantumModel
+        q_module : QuantumModule
             Module containing the quantum model.
         q_optimizer : GradientTransformation
             Optimizer for quantum model parameters.
 
         Returns:
         --------
-        QuantumModelState
-            Initialized instance of QuantumModelState.
+        QuantumModuleState
+            Initialized instance of QuantumModuleState.
         """
         random_seed = 0
 
         # Initialize the parameters
-        q_params = cls.init_parameters(
+        q_params, random_seed = cls.init_parameters(
             q_module=q_module,
             random_seed=random_seed)
 
@@ -413,7 +407,7 @@ class QuantumModelState(PyTreeNode):
 
         # Return the initialized model state instance
         return cls(
-            model_type=ModelType.QUANTUM,
+            module_type=ModuleType.QUANTUM,
             step=0,
             random_seed=random_seed,
             q_module=q_module,
@@ -424,14 +418,14 @@ class QuantumModelState(PyTreeNode):
             loss_scale=None
         )
 
-    def sample_parameters(self) -> "QuantumModelState":
+    def sample_parameters(self) -> "QuantumModuleState":
         """
         Samples new quantum model parameters.
 
         Returns:
         --------
-        QuantumModelState
-            Updated QuantumModelState instance with sampled
+        QuantumModuleState
+            Updated QuantumModuleState instance with sampled
             quantum parameters.
         """
         random_seed = self.random_seed + 1
@@ -446,20 +440,20 @@ class QuantumModelState(PyTreeNode):
 
     def apply_gradients(
         self,
-        grads: jax.Array
-    ) -> "QuantumModelState":
+        grads: QuantumParams
+    ) -> "QuantumModuleState":
         """
         Applies gradients to update quantum model parameters.
 
         Parameters:
         -----------
-        grads : jax.Array
+        grads : QuantumParams
             Gradient array for quantum model.
 
         Returns:
         --------
-        QuantumModelState
-            Updated QuantumModelState instance with applied gradients.
+        QuantumModuleState
+            Updated QuantumModuleState instance with applied gradients.
         """
         updates, new_opt_state = self.q_optimizer.update(
             grads, self.q_opt_state, self.q_params)
@@ -476,9 +470,9 @@ class QuantumModelState(PyTreeNode):
     def shard(
         self,
         sharding: NamedSharding
-    ) -> "QuantumModelState":
+    ) -> "QuantumModuleState":
         """
-        Shards the current QuantumModelState instance across
+        Shards the current QuantumModuleState instance across
         specified devices.
 
         Parameters
@@ -489,7 +483,7 @@ class QuantumModelState(PyTreeNode):
 
         Returns
         -------
-        QuantumModelState
+        QuantumModuleState
             The sharded state distributed according to the provided
             sharding configuration.
         """
@@ -500,20 +494,20 @@ class QuantumModelState(PyTreeNode):
         return q_state_sharded
 
 
-class HybridModelState(PyTreeNode):
+class HybridModuleState(PyTreeNode):
     """
     Represents the state of a hybrid model. Handles gradients
-    application and storing of HybridModel parameters.
+    application and storing of HybridModule parameters.
 
     Attributes
     ----------
-    model_type : ModelType
+    model_type : ModuleType
         The type of model, fixed to 'HYBRID'.
     step : Union[int, jax.Array]
         Current training step.
     random_seed : Union[int, jax.Array]
         Random seed for reproducibility.
-    h_module : HybridModel
+    h_module : HybridModule
         The hybrid model module.
     c_params : ClassicalParams
         Parameters of the classical components.
@@ -534,10 +528,10 @@ class HybridModelState(PyTreeNode):
     loss_scale : LossScale
         Loss scale for mixed-precision training.
     """
-    model_type: ModelType
+    module_type: ModuleType
     step: Union[int, jax.Array]
     random_seed: Union[int, jax.Array]
-    h_module: HybridModel = field(pytree_node=False)
+    h_module: HybridModule = field(pytree_node=False)
     c_params: ClassicalParams = field(pytree_node=True)
     batch_stats: BatchStats = field(pytree_node=True)
     q_params: QuantumParams = field(pytree_node=True)
@@ -570,7 +564,7 @@ class HybridModelState(PyTreeNode):
 
     @staticmethod
     def _init_parameters(
-        h_module: HybridModel,
+        h_module: HybridModule,
         random_seed: int,
         amp_policy: jmp.Policy
     ) -> tuple[ClassicalParams, BatchStats, QuantumParams, int]:
@@ -579,7 +573,7 @@ class HybridModelState(PyTreeNode):
 
         Parameters:
         -----------
-        h_module : HybridModel
+        h_module : HybridModule
             Module containing the quantum model.
         random_seed : int
             Random seed for reproducibility.
@@ -600,21 +594,21 @@ class HybridModelState(PyTreeNode):
 
         # Iterate over module components and init parameters
         for m in h_module.components:
-            if isinstance(m, ClassicalModel):
-                params, stats = ClassicalModelState.init_parameters(
+            if isinstance(m, ClassicalModule):
+                params, stats = ClassicalModuleState.init_parameters(
                     c_module=m,
                     random_seed=random_seed,
                     amp_policy=amp_policy
                 )
-                c_params[f"{ModelType.CLASSICAL}_{c_idx}"] = params
-                batch_stats[f"{ModelType.CLASSICAL}_{c_idx}"] = stats
+                c_params[f"{ModuleType.CLASSICAL}_{c_idx}"] = params
+                batch_stats[f"{ModuleType.CLASSICAL}_{c_idx}"] = stats
                 random_seed += 1
                 c_idx += 1
 
-            if isinstance(m, QuantumModel):
-                params = QuantumModelState.init_parameters(
+            if isinstance(m, QuantumModule):
+                params, _ = QuantumModuleState.init_parameters(
                     q_module=m, random_seed=random_seed)
-                q_params[f"{ModelType.QUANTUM}_{q_idx}"] = params
+                q_params[f"{ModuleType.QUANTUM}_{q_idx}"] = params
                 random_seed += 1
                 q_idx += 1
 
@@ -623,17 +617,17 @@ class HybridModelState(PyTreeNode):
     @classmethod
     def create(
         cls, *,
-        hybrid_module: HybridModel,
+        hybrid_module: HybridModule,
         c_optimizer: GradientTransformation,
         q_optimizer: GradientTransformation,
         amp_policy: jmp.Policy = None
-    ) -> "HybridModelState":
+    ) -> "HybridModuleState":
         """
-        Creates a new instance of HybridModelState.
+        Creates a new instance of HybridModuleState.
 
         Parameters:
         -----------
-        hybrid_module : HybridModel
+        hybrid_module : HybridModule
             Module containing the quantum model.
         c_optimizer : GradientTransformation
             Optimizer for classical model parameters.
@@ -644,8 +638,8 @@ class HybridModelState(PyTreeNode):
 
         Returns:
         --------
-        HybridModelState
-            Initialized instance of HybridModelState.
+        HybridModuleState
+            Initialized instance of HybridModuleState.
         """
         # Set the mixed-precision policy and loss scalling
         amp_policy, loss_scale = set_amp_policy(
@@ -669,7 +663,7 @@ class HybridModelState(PyTreeNode):
 
         # Return the initialized model state instance
         return cls(
-            model_type=ModelType.HYBRID,
+            module_type=ModuleType.HYBRID,
             step=0,
             random_seed=random_seed,
             h_module=hybrid_module,
@@ -684,14 +678,14 @@ class HybridModelState(PyTreeNode):
             loss_scale=loss_scale
         )
 
-    def sample_parameters(self) -> "HybridModelState":
+    def sample_parameters(self) -> "HybridModuleState":
         """
         Samples new hybrid model parameters.
 
         Returns:
         --------
-        HybridModelState
-            Updated HybridModelState instance with sampled parameters.
+        HybridModuleState
+            Updated HybridModuleState instance with sampled parameters.
         """
         random_seed = self.random_seed + 1
 
@@ -717,7 +711,7 @@ class HybridModelState(PyTreeNode):
         self,
         c_grads: ClassicalParams,
         q_grads: QuantumParams
-    ) -> "HybridModelState":
+    ) -> "HybridModuleState":
         """
         Applies gradients to update hybrid model parameters.
 
@@ -730,8 +724,8 @@ class HybridModelState(PyTreeNode):
 
         Returns:
         --------
-        HybridModelState
-            Updated HybridModelState instance with applied gradients.
+        HybridModuleState
+            Updated HybridModuleState instance with applied gradients.
         """
         # Apply classical gradients
         if self.loss_scale is not None:
@@ -782,9 +776,9 @@ class HybridModelState(PyTreeNode):
     def shard(
         self,
         sharding: NamedSharding
-    ) -> "HybridModelState":
+    ) -> "HybridModuleState":
         """
-        Shards the current HybridModelState instance across
+        Shards the current HybridModuleState instance across
         specified devices.
 
         Parameters
@@ -795,7 +789,7 @@ class HybridModelState(PyTreeNode):
 
         Returns
         -------
-        HybridModelState
+        HybridModuleState
             The sharded state distributed according to the provided
             sharding configuration.
         """
@@ -806,4 +800,6 @@ class HybridModelState(PyTreeNode):
         return h_state_sharded
 
 
-ModelState = Union[QuantumModelState, ClassicalModelState, HybridModelState]
+ModuleState = Union[
+    QuantumModuleState, ClassicalModuleState, HybridModuleState
+]
