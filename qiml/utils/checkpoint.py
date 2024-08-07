@@ -13,11 +13,11 @@ from jmp import get_policy
 from flax.serialization import to_bytes
 from flax.serialization import from_bytes
 
-from qiml.core.model import ModelType
-from qiml.core.state import ModelState
-from qiml.core.state import ClassicalModelState
-from qiml.core.state import QuantumModelState
-from qiml.core.state import HybridModelState
+from qiml.core.modules import ModuleType
+from qiml.core.state import ModuleState
+from qiml.core.state import ClassicalModuleState
+from qiml.core.state import QuantumModuleState
+from qiml.core.state import HybridModuleState
 from qiml.utils.logging import Logger
 
 checkpoint_logging = Logger("checkpoint")
@@ -101,7 +101,7 @@ def _get_checkpoint_filename(
 
 def save_checkpoint(
     path: Path,
-    state: ModelState,
+    state: ModuleState,
     epoch: int,
 ) -> None:
     """
@@ -111,7 +111,7 @@ def save_checkpoint(
     ----------
     path : Path
         The directory path where the checkpoint will be saved.
-    state : ModelState
+    state : ModuleState
         The current model state to be saved.
     epoch : int
         The specific epoch or checkpoint index to save.
@@ -166,7 +166,7 @@ def save_checkpoint(
 
 def load_checkpoint(
     path: Path,
-    state: ModelState,
+    state: ModuleState,
     c_optimizer: Optional[optax.GradientTransformation] = None,
     q_optimizer: Optional[optax.GradientTransformation] = None,
     epoch: Optional[int] = None
@@ -178,7 +178,7 @@ def load_checkpoint(
     ----------
     path : Path
         The directory path where the checkpoint is stored.
-    state : ModelState
+    state : ModuleState
         The current model state.
     c_optimizer : Optional[optax.GradientTransformation], optional
         Optimizer for the classical model, by default None.
@@ -189,7 +189,7 @@ def load_checkpoint(
 
     Returns
     -------
-    ModelState
+    ModuleState
         The loaded model state.
     """
     # Check if checkpoint directory exists
@@ -225,11 +225,11 @@ def load_checkpoint(
         )
 
     # Load classical model state
-    if d_state["model_type"] == ModelType.CLASSICAL:
+    if d_state["model_type"] == ModuleType.CLASSICAL:
         if c_optimizer is None:
             raise ValueError("Optimizer for the classical model is required.")
 
-        model_state = ClassicalModelState(
+        model_state = ClassicalModuleState(
             c_module=state.c_module,
             c_optimizer=c_optimizer,
             amp_policy=get_policy(non_pytree["amp_policy"]),
@@ -237,24 +237,25 @@ def load_checkpoint(
         )
 
     # Load quantum model state
-    if d_state["model_type"] == ModelType.QUANTUM:
+    if d_state["model_type"] == ModuleType.QUANTUM:
         if q_optimizer is None:
             raise ValueError("Optimizer for the quantum model is required.")
 
-        model_state = QuantumModelState(
+        model_state = QuantumModuleState(
             q_module=state.q_module,
             q_optimizer=q_optimizer,
             **d_state
         )
 
     # Load hybrid model state
-    if d_state["model_type"] == ModelType.HYBRID:
+    if d_state["model_type"] == ModuleType.HYBRID:
         if c_optimizer is None or q_optimizer is None:
             raise ValueError(
-                "Optimizers for both classical and quantum models are required."
+                "Optimizers for both classical and quantum modules "
+                "are required."
             )
 
-        model_state = HybridModelState(
+        model_state = HybridModuleState(
             h_module=state.h_module,
             c_optimizer=c_optimizer,
             q_optimizer=q_optimizer,

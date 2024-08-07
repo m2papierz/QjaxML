@@ -14,7 +14,8 @@ from jax.scipy.special import logsumexp
 import seaborn as sns
 import matplotlib.pyplot as plt
 
-from qiml.core.state import QuantumModel
+from qiml.core.state import QuantumModule
+from qiml.core.parameters import QuantumParams
 from qiml.utils.logging import Logger
 
 logger = Logger("fisher.py")
@@ -31,33 +32,33 @@ class FisherInformationMatrix:
 
     Parameters
     ----------
-    q_model : QuantumModel
+    q_module : QuantumModel
         ...
     data : jax.Array
         The data on which to compute the Fisher Information Matrix.
     """
     def __init__(
         self,
-        q_model: QuantumModel,
+        q_module: QuantumModule,
         data: jax.Array
     ) -> None:
-        if not isinstance(q_model, QuantumModel):
+        if not isinstance(q_module, QuantumModule):
             raise AttributeError(
                 "Currently Fisher Information Matrix can only be "
                 "computed for quantum models."
             )
 
-        self._q_model = q_model
+        self._q_module = q_module
         self._data = data
         self._num_params = jnp.prod(
-            jnp.array(q_model.params_shape))
+            jnp.array(q_module.params_shape))
         self._fim, self._stats = self._compute_fisher_matrix()
 
     @partial(jax.jit, static_argnums=0)
     def _compute_proba_and_grads(
         self,
         x: jax.Array,
-        q_params: jax.Array
+        q_params: QuantumParams
     ) -> Tuple[jax.Array]:
         """
         Compute model output probabilities and their gradients.
@@ -66,7 +67,7 @@ class FisherInformationMatrix:
         ----------
         x : jax.Array
             Input data.
-        q_params : jax.Array
+        q_params : QuantumParams
             Quantum model parameters.
 
         Returns
@@ -77,13 +78,13 @@ class FisherInformationMatrix:
             Derivatives of probabilities with respect to model parameters.
         """
         # Compute model output probabilities
-        proba = self._q_model.forward_pass(
+        proba = self._q_module.forward_pass(
             q_params=q_params,  x=x, return_probs=True)
 
         # Compute derivatives of probabilities with respect
         # to model parameters
         proba_d = jax.jacfwd(
-            self._q_model, argnums=(0,)
+            self._q_module, argnums=(0,)
         )(q_params, x, True)
 
         return proba, proba_d
@@ -92,7 +93,7 @@ class FisherInformationMatrix:
     def _fisher_matrix(
         self,
         x: jax.Array,
-        q_params: jax.Array
+        q_params: QuantumParams
     ) -> jax.Array:
         """
         Compute the Fisher Information Matrix for a single data point.
@@ -101,7 +102,7 @@ class FisherInformationMatrix:
         ----------
         x : jax.Array
             Input data.
-        q_params : jax.Array
+        q_params : QuantumParams
             Quantum model parameters.
 
         Returns
@@ -267,7 +268,7 @@ class FisherInformationMatrix:
         """
         # Compute the batch of the model parameters
         init_rng = jax.random.PRNGKey(42)
-        shape = (self._data.shape[0], *self._q_model.params_shape)
+        shape = (self._data.shape[0], *self._q_module.params_shape)
         q_params = jax.random.normal(
                 init_rng, shape=shape, dtype=jnp.float32)
 
