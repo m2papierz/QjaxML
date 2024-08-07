@@ -8,21 +8,28 @@ from typing import Union
 from typing import Any
 from typing import Optional
 from typing import Tuple
+from typing import List
 
 import jax
-import flax
 import jax.numpy as jnp
-import pennylane as qml
 from jax.tree_util import register_pytree_node_class
+
+import flax
+import pennylane as qml
 
 from qiml.core.parameters import ClassicalParams
 from qiml.core.parameters import BatchStats
 from qiml.core.parameters import QuantumParams
 from qiml.core.parameters import ClassicalUpdates
+from qiml.core.parameters import ModuleComponents
 
 from qiml.qml.circ.ansatz import VariationalForm
 from qiml.qml.circ.data_encoding import FeatureMap
 from qiml.qml.circ.data_encoding import AmplitudeEmbedding
+
+from qiml.utils.logging import Logger
+
+logger = Logger("modules.py")
 
 # pylint: disable=W0221
 
@@ -208,7 +215,7 @@ class QuantumModule:
     def __init__(
         self,
         num_qubits: int,
-        ansatz: VariationalForm,
+        ansatz: Union[VariationalForm, List[VariationalForm]],
         feature_map: Optional[FeatureMap] = None,
         num_layers: Optional[int] = 1,
         measurement_op: Optional[Callable] = qml.PauliZ,
@@ -225,6 +232,14 @@ class QuantumModule:
 
         if feature_map is None and data_reuploading:
             raise ValueError()
+
+        if isinstance(ansatz, list) and num_layers != 1:
+            logger.warning(
+                "If the list of ansatz is provided, the number of "
+                "layers is defined by the number of ansatz in the list. "
+                "Setting num_layers parameter to 1."
+            )
+            num_layers = 1
 
         self._num_qubits = num_qubits
         self._ansatz = ansatz
@@ -260,23 +275,33 @@ class QuantumModule:
         """
         return isinstance(measurement_op(0), qml.operation.Operation)
 
-    def _set_params_shape(self) -> Tuple[int]:
+    def _set_params_shape(self) -> List[Tuple[int]]:
         """
-        Determines the shape of the model parameters.
+        Determines the shape of the module parameters for all ansatz.
 
         Returns
         -------
-        Tuple[int]
-            The shape of the model parameters.
+        List[Tuple[int]]
+            The shape of the model parameters for all module ansatz.
         """
-        if isinstance(self._ansatz.params_num, int):
-            if self._num_layers:
-                return (self._num_layers, self._ansatz.params_num)
-            return [self._ansatz.params_num]
+        def _ansatz_params_shape(ansatz):
+            """Return tuple shape of ansatz parameters"""
+            if isinstance(ansatz.params_num, int):
+                return (1, ansatz.params_num)
+            return (1, *ansatz.params_num)
 
-        if self._num_layers:
-            return (self._num_layers, *self._ansatz.params_num)
-        return [*self._ansatz.params_num]
+        params_shape = []
+        if isinstance(self._ansatz, list):
+            # Define shape of parameters per each ansatz
+            for ansatz in self._ansatz:
+                params_shape.append(
+                    _ansatz_params_shape(ansatz))
+        else:
+            # Define shape of parameters per ansatz fpr each layer
+            for _ in range(self._num_layers):
+                params_shape.append(
+                    _ansatz_params_shape(self._ansatz))
+        return params_shape
 
     def quantum_circuit(
         self,
@@ -293,16 +318,30 @@ class QuantumModule:
         q_params : QuantumParams
             Parameters for the quantum circuit.
         """
+        num_layers = len(self.params_shape)
+
         if not self._data_reuploading:
-            if self._feature_map is not None:
-                self._feature_map.apply(features=x_data)
-            for i in range(self._num_layers):
-                self._ansatz.apply(params=q_params[i])
+            # Apply feature map just once
+            self._feature_map.apply(features=x_data)
+
+            # Apply ansatz according to number of layers
+            for i in range(num_layers):
+                layer_params = q_params[f"Layer_{i}"]
+                if isinstance(self._ansatz, list):
+                    self._ansatz[i].apply(params=layer_params)
+                else:
+                    self._ansatz.apply(params=layer_params)
                 qml.Barrier(only_visual=True)
         else:
-            for i in range(self._num_layers):
+            # Apply feature map and ansatz according to number
+            # of layers
+            for i in range(num_layers):
+                layer_params = q_params[f"Layer_{i}"]
                 self._feature_map.apply(features=x_data)
-                self._ansatz.apply(params=q_params[i])
+                if isinstance(self._ansatz, list):
+                    self._ansatz[i].apply(params=layer_params)
+                else:
+                    self._ansatz.apply(params=layer_params)
                 qml.Barrier(only_visual=True)
 
     def draw_circuit(
@@ -398,7 +437,7 @@ class QuantumModule:
         )
 
 
-class HybridModel:
+class HybridModule:
     """
     Represents a hybrid model composed of both quantum and
     classical components.
@@ -411,7 +450,7 @@ class HybridModel:
     """
     def __init__(
         self,
-        components: list[Union[QuantumModel, ClassicalModule]]
+        components: list[Union[QuantumModule, ClassicalModule]]
     ):
         self.batch_norm = None
         self.components = self._validate_components(
@@ -424,20 +463,20 @@ class HybridModel:
 
     def _validate_components(
         self,
-        components: list[Union[QuantumModel, ClassicalModule]]
-    ) -> list[Union[QuantumModel, ClassicalModule]]:
+        components: list[Union[QuantumModule, ClassicalModule]]
+    ) -> list[Union[QuantumModule, ClassicalModule]]:
         """
         Validates the components of the hybrid model to ensure there
-        is at least one QuantumModel and one ClassicalModule.
+        is at least one QuantumModule and one ClassicalModule.
 
         Parameters
         ----------
-        components : list[Union[QuantumModel, ClassicalModule]]
+        components : list[Union[QuantumModule, ClassicalModule]]
             List of components in the hybrid model.
 
         Returns
         -------
-        list[Union[QuantumModel, ClassicalModule]]
+        list[Union[QuantumModule, ClassicalModule]]
             The validated list of components.
 
         Raises
@@ -450,7 +489,7 @@ class HybridModel:
         has_quantum = False
 
         for component in components:
-            if isinstance(component, QuantumModel):
+            if isinstance(component, QuantumModule):
                 has_quantum = True
             elif isinstance(component, ClassicalModule):
                 has_classical = True
@@ -467,7 +506,7 @@ class HybridModel:
             raise ValueError(
                 "At least one ClassicalModule component is neccessary.")
 
-        return components
+        return ModuleComponents(items=components)
 
     def forward_pass(
         self,
@@ -513,9 +552,9 @@ class HybridModel:
             if isinstance(m, ClassicalModule):
                 # Unpack the classical parameters
                 params = c_params[
-                    f"{ModelType.CLASSICAL}_{c_count}"]
+                    f"{ModuleType.CLASSICAL}_{c_count}"]
                 stats = batch_stats[
-                    f"{ModelType.CLASSICAL}_{c_count}"]
+                    f"{ModuleType.CLASSICAL}_{c_count}"]
 
                 # Run the forward pass
                 output, updates = m.forward_pass(
@@ -528,14 +567,14 @@ class HybridModel:
                 if c_training:
                     stats_updates = updates["batch_stats"]
                     c_updates[
-                        f"{ModelType.CLASSICAL}_{c_count}"] = stats_updates
+                        f"{ModuleType.CLASSICAL}_{c_count}"] = stats_updates
                 c_count += 1
 
             # Run the forward pass for the quantum model
             else:
                 # Unpack the quantum parameters
                 params = q_params[
-                    f"{ModelType.QUANTUM}_{q_count}"]
+                    f"{ModuleType.QUANTUM}_{q_count}"]
 
                 # Probabilities can only be returned in the last layer
                 if idx + 1 < len(self.components):
@@ -575,4 +614,4 @@ class HybridModel:
         )
 
 
-Module = Union[ClassicalModule, QuantumModel, HybridModel]
+Module = Union[ClassicalModule, QuantumModule, HybridModule]
