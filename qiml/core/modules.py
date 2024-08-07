@@ -470,7 +470,7 @@ class HybridModule:
 
     Attributes
     ----------
-    components : list[Union[QuantumModel, ClassicalModule]]
+    components : ModuleComponents
         List of components in the hybrid model, which can be
         either quantum or classical models.
     """
@@ -490,7 +490,7 @@ class HybridModule:
     def _validate_components(
         self,
         components: list[Union[QuantumModule, ClassicalModule]]
-    ) -> list[Union[QuantumModule, ClassicalModule]]:
+    ) -> ModuleComponents:
         """
         Validates the components of the hybrid model to ensure there
         is at least one QuantumModule and one ClassicalModule.
@@ -502,7 +502,7 @@ class HybridModule:
 
         Returns
         -------
-        list[Union[QuantumModule, ClassicalModule]]
+        ModuleComponents
             The validated list of components.
 
         Raises
