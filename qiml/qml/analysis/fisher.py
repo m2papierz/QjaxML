@@ -126,6 +126,10 @@ class FisherInformationMatrix:
             proba > 0, jnp.ones_like(proba), jnp.zeros_like(proba))
         one_over_proba = one_over_proba / non_zeros_proba
 
+        # Ravel gradients and concatenate into a single array
+        flat_grads, _ = jax.tree_util.tree_flatten(proba_d)
+        proba_d = jnp.concatenate([jnp.ravel(g) for g in flat_grads])
+
         # Cast, reshape, and transpose matrix to get (n_params, n_params) array
         proba_d = jnp.asarray(proba_d, dtype=proba.dtype)
         proba_d = jnp.reshape(proba_d, shape=(len(proba), -1))
@@ -264,10 +268,19 @@ class FisherInformationMatrix:
             'v': jnp.nanmean(_scale(vs))
         }
 
-    def _init_parameters(self):
+    def _init_parameters(self) -> List[QuantumParams]:
+        """
+        Initialize parameters for the quantum module for each data set.
+
+        Returns
+        -------
+        parameters : List[QuantumParams]
+            A list of `QuantumParams` objects containing the initialized
+            parameters for each data point in `self._data`.
+        """
         random_seed = 0
 
-        parameters = jnp.zeros(self._data.shape[0], 1)
+        parameters = []
         for i in range(self._data.shape[0]):
             q_params = QuantumParams()
 
@@ -285,7 +298,7 @@ class FisherInformationMatrix:
                         init_rng, shape=shape, dtype=jnp.float32)[0]
                     random_seed += 1
 
-            parameters[0] = q_params
+            parameters.append(q_params)
 
         return parameters
 
@@ -302,10 +315,11 @@ class FisherInformationMatrix:
         params = self._init_parameters()
         q_params = jax.device_put(params, self._device)
 
-        # Apply the vectorized fisher matrix computation
-        matrices = jax.vmap(
-            self._fisher_matrix, in_axes=(0, 0)
-        )(self._data, q_params)
+        # Compute FIM matrices for each parameters and data sets
+        matrices = jnp.array([
+            self._fisher_matrix(x, p)
+            for x, p in zip(self._data, q_params)
+        ])
 
         # Compute mean statistics of the matrices
         stats = self._matrix_statistics(matrices)
