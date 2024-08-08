@@ -1,4 +1,3 @@
-
 """
 Module providing dataclasses for modules parameters.
 """

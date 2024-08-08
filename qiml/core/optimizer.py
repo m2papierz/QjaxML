@@ -21,17 +21,17 @@ from jax.sharding import NamedSharding
 from qiml.core.modules import Module
 from qiml.core.modules import ModuleType
 from qiml.core.modules import ClassicalModule
-# from qiml.core.modules import QuantumModule
+from qiml.core.modules import QuantumModule
 # from qiml.core.modules import HybridModule
 
 from qiml.core.state import ModuleState
 from qiml.core.state import ClassicalModuleState
-# from qiml.core.state import QuantumModuleState
+from qiml.core.state import QuantumModuleState
 # from qiml.core.state import HybridModuleState
 
 from qiml.core.parameters import ModuleParams
 from qiml.core.parameters import BatchStats
-from qiml.core.parameters import ClassicalUpdates
+from qiml.core.parameters import Updates
 
 from qiml.utils.mixed_precision import LossScale
 from qiml.utils.dataloading import JaxDataloader
@@ -40,6 +40,7 @@ from qiml.utils.logging import Logger
 
 # pylint: disable=E0202
 # pylint: disable=W0221
+# pylint: disable=E1102
 
 
 class OptimizerBase:
@@ -341,7 +342,7 @@ class _ClassicalOptimizer(OptimizerBase):
         batch_ys: jax.Array,
         training: bool,
         loss_scale: LossScale
-    ) -> Tuple[float, ClassicalUpdates]:
+    ) -> Tuple[float, Updates]:
         """Compute the loss for a batch of data."""
         logits, updates = self.module(
             params=params,
@@ -428,113 +429,113 @@ class _ClassicalOptimizer(OptimizerBase):
         return module_state
 
 
-# @register_pytree_node_class
-# class _QuantumOptimizer(OptimizerBase):
-#     """
-#     Optimizer class for optimization of quantum model parameters.
+@register_pytree_node_class
+class _QuantumOptimizer(OptimizerBase):
+    """
+    Optimizer class for optimization of quantum model parameters.
 
-#     Parameters
-#     ----------
-#     module : QuantumModule
-#         The quantum model to be optimized.
-#     module_state : QuantumModuleState
-#         The state of the quantum model.
-#     loss_fn : Callable
-#         Loss function to be used.
-#     jitted : bool
-#         Whether to JIT compile the computations.
-#     logger : Optional[Logger]
-#         Logger for logging information, by default None.
-#     ckpt_dir : Optional[Path]
-#         Directory for saving checkpoints, by default None.
-#     sharding : Optional[NamedSharding], optional
-#         Sharding strategy for distributed training, by default None.
-#     """
-#     def __init__(
-#         self,
-#         module: QuantumModule,
-#         module_state: QuantumModuleState,
-#         loss_fn: Callable,
-#         jitted: bool,
-#         logger: Optional[Logger] = None,
-#         ckpt_dir: Optional[Path] = None,
-#         sharding: Optional[NamedSharding] = None
-#     ) -> None:
-#         super().__init__(
-#             module=module,
-#             module_state=module_state,
-#             loss_fn=loss_fn,
-#             jitted=jitted,
-#             logger=logger,
-#             ckpt_dir=ckpt_dir,
-#             sharding=sharding
-#         )
+    Parameters
+    ----------
+    module : QuantumModule
+        The quantum model to be optimized.
+    module_state : QuantumModuleState
+        The state of the quantum model.
+    loss_fn : Callable
+        Loss function to be used.
+    jitted : bool
+        Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
+    """
+    def __init__(
+        self,
+        module: QuantumModule,
+        module_state: QuantumModuleState,
+        loss_fn: Callable,
+        jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
+        sharding: Optional[NamedSharding] = None
+    ) -> None:
+        super().__init__(
+            module=module,
+            module_state=module_state,
+            loss_fn=loss_fn,
+            jitted=jitted,
+            logger=logger,
+            ckpt_dir=ckpt_dir,
+            sharding=sharding
+        )
 
-#         if self.jitted:
-#             self._compute_loss = jax.jit(self._compute_loss)
-#             self._compute_val_loss = jax.jit(self._compute_val_loss)
-#             self._backward_pass = jax.jit(self._backward_pass)
-#             self._apply_updates = jax.jit(self._apply_updates)
+        if self.jitted:
+            self._compute_loss = jax.jit(self._compute_loss)
+            self._compute_val_loss = jax.jit(self._compute_val_loss)
+            self._backward_pass = jax.jit(self._backward_pass)
+            self._apply_updates = jax.jit(self._apply_updates)
 
-#     def _compute_loss(
-#         self,
-#         q_params: QuantumParams,
-#         batch_xs: jax.Array,
-#         batch_ys: jax.Array
-#     ) -> float:
-#         """Compute the loss for a batch of data."""
-#         logits = self.module(
-#             q_params=q_params, x=batch_xs, return_probs=False)
+    def _compute_loss(
+        self,
+        params: ModuleParams,
+        batch_xs: jax.Array,
+        batch_ys: jax.Array
+    ) -> float:
+        """Compute the loss for a batch of data."""
+        logits = self.module(
+            params=params, x=batch_xs, return_probs=False)
 
-#         return self._loss_fn(logits, batch_ys).mean()
+        return self._loss_fn(logits, batch_ys).mean()
 
-#     def _compute_val_loss(
-#         self,
-#         batch_xs: jax.Array,
-#         batch_ys: jax.Array,
-#         module_state: QuantumModuleState
-#     ) -> float:
-#         """Compute the validation loss for a batch of data."""
-#         return self._compute_loss(  # pylint: disable=E1102
-#             q_params=module_state.q_params,
-#             batch_xs=batch_xs,
-#             batch_ys=batch_ys
-#         )
+    def _compute_val_loss(
+        self,
+        batch_xs: jax.Array,
+        batch_ys: jax.Array,
+        module_state: QuantumModuleState
+    ) -> float:
+        """Compute the validation loss for a batch of data."""
+        return self._compute_loss(
+            params=module_state.params,
+            batch_xs=batch_xs,
+            batch_ys=batch_ys
+        )
 
-#     def _backward_pass(
-#         self,
-#         batch_xs: jax.Array,
-#         batch_ys: jax.Array,
-#         module_state: QuantumModuleState
-#     ) -> Dict[str, Any]:
-#         """Perform the backward pass and compute gradients."""
-#         # Define the gradients computation function
-#         grad_fn = jax.value_and_grad(
-#             self._compute_loss, argnums=0, has_aux=False)
+    def _backward_pass(
+        self,
+        batch_xs: jax.Array,
+        batch_ys: jax.Array,
+        module_state: QuantumModuleState
+    ) -> Dict[str, Any]:
+        """Perform the backward pass and compute gradients."""
+        # Define the gradients computation function
+        grad_fn = jax.value_and_grad(
+            self._compute_loss, argnums=0, has_aux=False)
 
-#         # Compute gradients and the loss value for the batch of data
-#         loss, grads = grad_fn(
-#             module_state.q_params,
-#             batch_xs=batch_xs,
-#             batch_ys=batch_ys
-#         )
+        # Compute gradients and the loss value for the batch of data
+        loss, grads = grad_fn(
+            module_state.params,
+            batch_xs=batch_xs,
+            batch_ys=batch_ys
+        )
 
-#         return {"loss": loss, "grads": grads}
+        return {"loss": loss, "grads": grads}
 
-#     def _apply_updates(
-#         self,
-#         module_state: QuantumModuleState,
-#         outputs: dict[str, Any],
-#     ) -> QuantumModuleState:
-#         """Apply updates to the model state."""
-#         # Compute the mean of the gradients across the batch
-#         mean_grads = jax.tree.map(
-#             lambda x: jnp.mean(x, axis=0), outputs['grads'])
+    def _apply_updates(
+        self,
+        module_state: QuantumModuleState,
+        outputs: dict[str, Any],
+    ) -> QuantumModuleState:
+        """Apply updates to the model state."""
+        # Compute the mean of the gradients across the batch
+        mean_grads = jax.tree.map(
+            lambda x: jnp.mean(x, axis=0), outputs['grads'])
 
-#         # Update the model state with the mean gradients
-#         module_state = module_state.apply_gradients(grads=mean_grads)
+        # Update the model state with the mean gradients
+        module_state = module_state.apply_gradients(grads=mean_grads)
 
-#         return module_state
+        return module_state
 
 
 # @register_pytree_node_class

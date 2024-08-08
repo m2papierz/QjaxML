@@ -19,9 +19,7 @@ import pennylane as qml
 
 from qiml.core.parameters import ModuleParams
 from qiml.core.parameters import BatchStats
-# from qiml.core.parameters import QuantumParams
-# from qiml.core.parameters import ClassicalUpdates
-# from qiml.core.parameters import ModuleComponents
+# from qiml.core.parameters import Updates
 
 from qiml.qml.circ.ansatz import VariationalForm
 from qiml.qml.circ.data_encoding import FeatureMap
@@ -195,282 +193,274 @@ class ClassicalModule:
         )
 
 
-# class QuantumModule:
-#     """
-#     Represents a quantum model with configurable properties and methods for
-#     constructing and simulating quantum circuits.
+class QuantumModule:
+    """
+    Represents a quantum model with configurable properties and methods for
+    constructing and simulating quantum circuits.
 
-#     Attributes
-#     ----------
-#     num_qubits : int
-#         Number of qubits in the quantum circuit.
-#     ansatz : VariationalForm
-#         The variational form (ansatz) used in the quantum circuit.
-#     feature_map : Optional[FeatureMap]
-#         Feature map for encoding data into the quantum circuit.
-#     num_layers : int
-#         Number of layers in the quantum circuit.
-#     measurement_op : Callable
-#         Measurement operation used in the quantum circuit.
-#     num_measurements : int
-#         Number of measurements to perform.
-#     data_reuploading : bool
-#         Whether to use data reuploading in the quantum circuit.
-#     """
-#     def __init__(
-#         self,
-#         num_qubits: int,
-#         ansatz: Union[VariationalForm, List[VariationalForm]],
-#         feature_map: Optional[FeatureMap] = None,
-#         num_layers: Optional[int] = 1,
-#         measurement_op: Optional[Callable] = qml.PauliZ,
-#         num_measurements: Optional[int] = 1,
-#         data_reuploading: Optional[bool] = False
-#     ):
-#         if not self._is_valid_measurement_op(measurement_op):
-#             raise ValueError(
-#                 "Invalid measurement operation provided."
-#             )
+    Attributes
+    ----------
+    num_qubits : int
+        Number of qubits in the quantum circuit.
+    ansatz : VariationalForm
+        The variational form (ansatz) used in the quantum circuit.
+    feature_map : Optional[FeatureMap]
+        Feature map for encoding data into the quantum circuit.
+    num_layers : int
+        Number of layers in the quantum circuit.
+    measurement_op : Callable
+        Measurement operation used in the quantum circuit.
+    num_measurements : int
+        Number of measurements to perform.
+    data_reuploading : bool
+        Whether to use data reuploading in the quantum circuit.
+    """
+    def __init__(
+        self,
+        num_qubits: int,
+        ansatz: Union[VariationalForm, List[VariationalForm]],
+        feature_map: Optional[FeatureMap] = None,
+        num_layers: Optional[int] = 1,
+        measurement_op: Optional[Callable] = qml.PauliZ,
+        num_measurements: Optional[int] = 1,
+        data_reuploading: Optional[bool] = False
+    ):
+        if not self._is_valid_measurement_op(measurement_op):
+            raise ValueError(
+                "Invalid measurement operation provided."
+            )
 
-#         if data_reuploading and isinstance(feature_map, AmplitudeEmbedding):
-#             raise ValueError(
-#                 "Data reuploading is not supported with AmplitudeEmbedding "
-#                 "feature map."
-#             )
+        if data_reuploading and isinstance(feature_map, AmplitudeEmbedding):
+            raise ValueError(
+                "Data reuploading is not supported with AmplitudeEmbedding "
+                "feature map."
+            )
 
-#         if feature_map is None and data_reuploading:
-#             raise ValueError(
-#                 "Data reuploading requires a feature map to be provided."
-#             )
+        if feature_map is None and data_reuploading:
+            raise ValueError(
+                "Data reuploading requires a feature map to be provided."
+            )
 
-#         if isinstance(ansatz, SimplifiedTwoDesign) and num_layers != 1:
-#             logger.warning(
-#                 "For SimplifiedTwoDesign the number of layers needs to "
-#                 "be defined during the class instantiation. Setting the "
-#                 "num_layers to 1."
-#             )
-#             num_layers = 1
+        if isinstance(ansatz, SimplifiedTwoDesign) and num_layers != 1:
+            logger.warning(
+                "For SimplifiedTwoDesign the number of layers needs to "
+                "be defined during the class instantiation. Setting the "
+                "num_layers to 1."
+            )
+            num_layers = 1
 
-#         if isinstance(ansatz, list):
-#             if num_layers != 1:
-#                 logger.warning(
-#                     "If the list of ansatz is provided, the number of "
-#                     "layers is defined by the number of ansatz in the list. "
-#                     "Setting num_layers parameter to 1."
-#                 )
-#                 num_layers = 1
-#             if any(isinstance(a, SimplifiedTwoDesign) for a in ansatz):
-#                 logger.warning(
-#                     "For SimplifiedTwoDesign the number of layers needs to "
-#                     "be defined during the class instantiation, hence one "
-#                     "cannot provide the list of SimplifiedTwoDesign ansatz. "
-#                     "Setting ansatz to the first SimplifiedTwoDesign instance "
-#                     "in the list."
-#                 )
-#                 ansatz = ansatz[0]
+        if isinstance(ansatz, list):
+            if num_layers != 1:
+                logger.warning(
+                    "If the list of ansatz is provided, the number of "
+                    "layers is defined by the number of ansatz in the list. "
+                    "Setting num_layers parameter to 1."
+                )
+                num_layers = 1
+            if any(isinstance(a, SimplifiedTwoDesign) for a in ansatz):
+                logger.warning(
+                    "For SimplifiedTwoDesign the number of layers needs to "
+                    "be defined during the class instantiation, hence one "
+                    "cannot provide the list of SimplifiedTwoDesign ansatz. "
+                    "Setting ansatz to the first SimplifiedTwoDesign instance "
+                    "in the list."
+                )
+                ansatz = ansatz[0]
+        else:
+            ansatz = [ansatz]
 
-#         self._num_qubits = num_qubits
-#         self._ansatz = ansatz
-#         self._feature_map = feature_map
-#         self._num_layers = num_layers
-#         self._measurement_op = measurement_op
-#         self._data_reuploading = data_reuploading
+        self._num_qubits = num_qubits
+        self._ansatz = ansatz
+        self._feature_map = feature_map
+        self._num_layers = num_layers
+        self._measurement_op = measurement_op
+        self._data_reuploading = data_reuploading
 
-#         self.num_measurements = num_measurements
-#         self.params_shape = self._set_params_shape()
+        self.num_measurements = num_measurements
+        self.params_shape = self._set_params_shape()
 
-#     @property
-#     def name(self):
-#         """Returns the name of the model class."""
-#         return self.__class__.__name__
+        self.device = qml.device(
+            name="default.qubit", wires=self._num_qubits)
 
-#     @property
-#     def module_type(self):
-#         """Returns the module type."""
-#         return ModuleType.QUANTUM
+    @property
+    def name(self):
+        """Returns the name of the model class."""
+        return self.__class__.__name__
 
-#     @staticmethod
-#     def _is_valid_measurement_op(
-#         measurement_op: Callable
-#     ) -> bool:
-#         """
-#         Checks if the given measurement operation is valid.
+    @property
+    def module_type(self):
+        """Returns the module type."""
+        return ModuleType.QUANTUM
 
-#         Parameters
-#         ----------
-#         measurement_op : Callable
-#             The measurement operation to validate.
+    @staticmethod
+    def _is_valid_measurement_op(
+        measurement_op: Callable
+    ) -> bool:
+        """
+        Checks if the given measurement operation is valid.
 
-#         Returns
-#         -------
-#         bool
-#             True if the measurement operation is valid, False otherwise.
-#         """
-#         return isinstance(measurement_op(0), qml.operation.Operation)
+        Parameters
+        ----------
+        measurement_op : Callable
+            The measurement operation to validate.
 
-#     def _set_params_shape(self) -> List[Tuple[int]]:
-#         """
-#         Determines the shape of the module parameters for all ansatz.
+        Returns
+        -------
+        bool
+            True if the measurement operation is valid, False otherwise.
+        """
+        return isinstance(measurement_op(0), qml.operation.Operation)
 
-#         Returns
-#         -------
-#         List[Tuple[int]]
-#             The shape of the model parameters for all module ansatz.
-#         """
-#         if isinstance(self._ansatz, SimplifiedTwoDesign):
-#             return [self._ansatz.num_params]
+    def _set_params_shape(self) -> List[Tuple[int]]:
+        """
+        Determines the shape of the module parameters for all ansatz.
 
-#         def _ansatz_params_shape(ansatz):
-#             """Return tuple shape of ansatz parameters"""
-#             if isinstance(ansatz.num_params, int):
-#                 return (1, ansatz.num_params)
-#             return (1, *ansatz.num_params)
+        Returns
+        -------
+        List[Tuple[int]]
+            The shape of the model parameters for all module ansatz.
+        """
+        if isinstance(self._ansatz[0], SimplifiedTwoDesign):
+            return [self._ansatz.num_params]
 
-#         params_shape = []
-#         if isinstance(self._ansatz, list):
-#             # Define shape of parameters per each ansatz
-#             for ansatz in self._ansatz:
-#                 params_shape.append(
-#                     _ansatz_params_shape(ansatz))
-#         else:
-#             # Define shape of parameters per ansatz fpr each layer
-#             for _ in range(self._num_layers):
-#                 params_shape.append(
-#                     _ansatz_params_shape(self._ansatz))
-#         return params_shape
+        def _ansatz_params_shape(ansatz):
+            """Return tuple shape of ansatz parameters"""
+            if isinstance(ansatz.num_params, int):
+                return (1, ansatz.num_params)
+            return (1, *ansatz.num_params)
 
-#     def quantum_circuit(
-#         self,
-#         x_data: jax.Array,
-#         q_params: QuantumParams
-#     ) -> None:
-#         """
-#         Constructs the quantum circuit for given data and parameters.
+        params_shape = []
+        if len(self._ansatz) > 1:
+            # Define shape of parameters per each ansatz
+            for ansatz in self._ansatz:
+                params_shape.append(
+                    _ansatz_params_shape(ansatz))
+        else:
+            # Define shape of parameters per ansatz fpr each layer
+            for _ in range(self._num_layers):
+                params_shape.append(
+                    _ansatz_params_shape(self._ansatz[0]))
+        return params_shape
 
-#         Parameters
-#         ----------
-#         x_data : jax.Array
-#             Input data to the quantum circuit.
-#         q_params : QuantumParams
-#             Parameters for the quantum circuit.
-#         """
-#         num_layers = len(self.params_shape)
+    def quantum_circuit(
+        self,
+        x_data: jax.Array,
+        params: ModuleParams
+    ) -> None:
+        """
+        Constructs the quantum circuit for given data and parameters.
 
-#         if not self._data_reuploading:
-#             # Apply feature map just once
-#             self._feature_map.apply(features=x_data)
+        Parameters
+        ----------
+        x_data : jax.Array
+            Input data to the quantum circuit.
+        params : ModuleParams
+            Parameters for the quantum circuit.
+        """
+        # Apply feature map
+        if not self._data_reuploading:
+            self._feature_map.apply(features=x_data)
 
-#             # Apply ansatz according to number of layers
-#             for i in range(num_layers):
-#                 layer_params = q_params[f"Layer_{i}"]
-#                 if isinstance(self._ansatz, list):
-#                     self._ansatz[i].apply(params=layer_params)
-#                 else:
-#                     self._ansatz.apply(params=layer_params)
-#                 qml.Barrier(only_visual=True)
-#         else:
-#             # Apply feature map and ansatz according to number
-#             # of layers
-#             for i in range(num_layers):
-#                 layer_params = q_params[f"Layer_{i}"]
-#                 self._feature_map.apply(features=x_data)
-#                 if isinstance(self._ansatz, list):
-#                     self._ansatz[i].apply(params=layer_params)
-#                 else:
-#                     self._ansatz.apply(params=layer_params)
-#                 qml.Barrier(only_visual=True)
+        for i in range(len(self.params_shape)):
+            if self._data_reuploading:
+                self._feature_map.apply(features=x_data)
 
-#     def draw_circuit(
-#         self,
-#         q_params: QuantumParams,
-#         device_expansion: bool = False
-#     ) -> None:
-#         """
-#         Draws the quantum circuit.
+            # Apply ansatz
+            if len(self._ansatz) > 1:
+                self._ansatz[i].apply(params=params[i])
+            else:
+                self._ansatz[0].apply(params=params[i])
 
-#         Parameters
-#         ----------
-#         q_params : QuantumParams
-#             Parameters for the quantum circuit.
-#         device_expansion : bool, optional
-#             Whether to use device expansion strategy, by default False.
-#         """
-#         if isinstance(self._feature_map, AmplitudeEmbedding):
-#             aux_input = jnp.zeros(2 ** self._num_qubits)
-#         else:
-#             aux_input = jnp.zeros(self._num_qubits)
+            # Insert a barrier for visual clarity
+            qml.Barrier(only_visual=True)
 
-#         @qml.qnode(device=qml.device("default.qubit", self._num_qubits))
-#         def draw_q_node(data, params):
-#             self.quantum_circuit(data, params)
-#             return [
-#                 qml.expval(self._measurement_op(i))
-#                 for i in range(self.num_measurements)
-#             ]
+    def draw_circuit(
+        self,
+        params: ModuleParams,
+        device_expansion: bool = False
+    ) -> None:
+        """
+        Draws the quantum circuit.
 
-#         # Print the circuit drawing
-#         strategy = 'device' if device_expansion else 'gradient'
-#         print(qml.draw(
-#             qnode=draw_q_node,
-#             expansion_strategy=strategy,
-#             show_matrices=False)(aux_input, q_params)
-#         )
+        Parameters
+        ----------
+        params : ModuleParams
+            Parameters for the quantum circuit.
+        device_expansion : bool, optional
+            Whether to use device expansion strategy, by default False.
+        """
+        if isinstance(self._feature_map, AmplitudeEmbedding):
+            aux_input = jnp.zeros(2 ** self._num_qubits)
+        else:
+            aux_input = jnp.zeros(self._num_qubits)
 
-#     def forward_pass(
-#         self,
-#         q_params: QuantumParams,
-#         x: jax.Array,
-#         return_probs: Optional[bool] = False
-#     ) -> jax.Array:
-#         """
-#         Performs a forward pass through the quantum model.
+        @qml.qnode(device=qml.device("default.qubit", self._num_qubits))
+        def draw_q_node(data, params):
+            self.quantum_circuit(data, params)
+            return [
+                qml.expval(self._measurement_op(i))
+                for i in range(self.num_measurements)
+            ]
 
-#         Parameters
-#         ----------
-#         q_params : QuantumParams
-#             Parameters for the quantum circuit.
-#         x : jax.Array
-#             Input data to the quantum model.
-#         return_probs : Optional[bool], by default False
-#             Whether to return probabilities instead of expectation values.
+        # Print the circuit drawing
+        strategy = 'device' if device_expansion else 'gradient'
+        print(qml.draw(
+            qnode=draw_q_node,
+            expansion_strategy=strategy,
+            show_matrices=False)(aux_input, params)
+        )
 
-#         Returns
-#         -------
-#         jax.Array
-#             Output of the quantum model.
-#         """
-#         dev = qml.device(
-#             name="default.qubit", wires=self._num_qubits)
+    def forward_pass(
+        self,
+        params: ModuleParams,
+        x: jax.Array,
+        return_probs: Optional[bool] = False
+    ) -> jax.Array:
+        """
+        Performs a forward pass through the quantum model.
 
-#         @qml.qnode(device=dev, interface="jax")
-#         def _q_node():
-#             self.quantum_circuit(
-#                 q_params=q_params, x_data=x)
+        Parameters
+        ----------
+        params : ModuleParams
+            Parameters for the quantum circuit.
+        x : jax.Array
+            Input data to the quantum model.
+        return_probs : Optional[bool], by default False
+            Whether to return probabilities instead of expectation values.
 
-#             if not return_probs:
-#                 return [
-#                     qml.expval(self._measurement_op(i))
-#                     for i in range(self.num_measurements)
-#                 ]
-#             else:
-#                 return qml.probs(wires=range(self._num_qubits))
+        Returns
+        -------
+        jax.Array
+            Output of the quantum model.
+        """
+        @qml.qnode(device=self.device, interface="jax")
+        def _q_node():
+            self.quantum_circuit(params=params, x_data=x)
 
-#         return jnp.array(_q_node()).T
+            if not return_probs:
+                return [
+                    qml.expval(self._measurement_op(i))
+                    for i in range(self.num_measurements)
+                ]
+            else:
+                return qml.probs(wires=range(self._num_qubits))
 
-#     def __call__(
-#         self,
-#         q_params: QuantumParams,
-#         x: jax.Array,
-#         return_probs: Optional[bool] = False
-#     ):
-#         """
-#         Execute a forward pass through the model.
-#         """
-#         return self.forward_pass(
-#             q_params=q_params,
-#             x=x,
-#             return_probs=return_probs
-#         )
+        return jnp.array(_q_node()).T
+
+    def __call__(
+        self,
+        params: ModuleParams,
+        x: jax.Array,
+        return_probs: Optional[bool] = False
+    ):
+        """
+        Execute a forward pass through the model.
+        """
+        return self.forward_pass(
+            params=params,
+            x=x,
+            return_probs=return_probs
+        )
 
 
 # class HybridModule:
@@ -648,4 +638,4 @@ class ClassicalModule:
 
 # Module = Union[ClassicalModule, QuantumModule, HybridModule]
 
-Module = Union[ClassicalModule]
+Module = Union[ClassicalModule, QuantumModule]

@@ -18,7 +18,7 @@ from flax.struct import PyTreeNode
 
 from qiml.core.modules import ModuleType
 from qiml.core.modules import ClassicalModule
-# from qiml.core.modules import QuantumModule
+from qiml.core.modules import QuantumModule
 # from qiml.core.modules import HybridModule
 
 from qiml.core.parameters import ModuleParams
@@ -291,207 +291,208 @@ class ClassicalModuleState(PyTreeNode):
         return c_state_sharded
 
 
-# class QuantumModuleState(PyTreeNode):
-#     """
-#     Represents the state of a quantum model. Handles gradients
-#     application and storing of QuantumModule parameters.
+class QuantumModuleState(PyTreeNode):
+    """
+    Represents the state of a quantum model. Handles gradients
+    application and storing of QuantumModule parameters.
 
-#     Attributes
-#     ----------
-#     module_type : ModuleType
-#         The type of model, fixed to 'QUANTUM'.
-#     step : Union[int, jax.Array]
-#         Current training step.
-#     random_seed : Union[int, jax.Array]
-#         Random seed for reproducibility.
-#     q_module : QuantumModule
-#         The quantum model module.
-#     q_params : jax.Array
-#         Parameters of the quantum model.
-#     q_optimizer : GradientTransformation
-#         Optimizer for quantum model parameters.
-#     q_opt_state : OptState
-#         Optimizer state.
-#     loss_scale : LossScale
-#         Loss scale for mixed-precision training,
-#         None for quantum model.
-#     """
-#     module_type: ModuleType
-#     step: Union[int, jax.Array]
-#     random_seed: Union[int, jax.Array]
-#     q_module: QuantumModule = field(pytree_node=False)
-#     q_params: QuantumParams = field(pytree_node=True)
-#     q_optimizer: GradientTransformation = field(pytree_node=False)
-#     q_opt_state: OptState = field(pytree_node=True)
-#     amp_policy: jmp.Policy = None
-#     loss_scale: LossScale = None
+    Attributes
+    ----------
+    module_type : ModuleType
+        The type of model, fixed to 'QUANTUM'.
+    step : Union[int, jax.Array]
+        Current training step.
+    random_seed : Union[int, jax.Array]
+        Random seed for reproducibility.
+    module : QuantumModule
+        The quantum model module.
+    params : ModuleParams
+        Parameters of the quantum model.
+    optimizer : GradientTransformation
+        Optimizer for quantum model parameters.
+    opt_state : OptState
+        Optimizer state.
+    loss_scale : LossScale
+        Loss scale for mixed-precision training,
+        None for quantum model.
+    """
+    module_type: ModuleType
+    step: Union[int, jax.Array]
+    random_seed: Union[int, jax.Array]
+    module: QuantumModule = field(pytree_node=False)
+    params: ModuleParams = field(pytree_node=True)
+    optimizer: GradientTransformation = field(pytree_node=False)
+    opt_state: OptState = field(pytree_node=True)
+    amp_policy: jmp.Policy = None
+    loss_scale: LossScale = None
 
-#     @property
-#     def module_name(self):
-#         """Return the name of the module class."""
-#         return self.q_module.name
+    @property
+    def module_name(self):
+        """Return the name of the module class."""
+        return self.q_module.name
 
-#     @property
-#     def num_parameters(self):
-#         """Return the number of quantum model parameters."""
-#         return len(self.q_params.ravel())
+    # TODO : Fix this
+    @property
+    def num_parameters(self):
+        """Return the number of quantum model parameters."""
+        return len(self.q_params.ravel())
 
-#     @staticmethod
-#     def init_parameters(
-#         q_module: QuantumModule,
-#         random_seed: int
-#     ) -> QuantumParams:
-#         """
-#         Initializes quantum model parameters.
+    @staticmethod
+    def init_parameters(
+        module: QuantumModule,
+        random_seed: int
+    ) -> ModuleParams:
+        """
+        Initializes quantum model parameters.
 
-#         Parameters:
-#         -----------
-#         q_module : QuantumModule
-#             Module containing the quantum model.
-#         random_seed : int
-#             Random seed for reproducibility.
+        Parameters:
+        -----------
+        module : QuantumModule
+            Module containing the quantum model.
+        random_seed : int
+            Random seed for reproducibility.
 
-#         Returns:
-#         --------
-#         QuantumParams
-#             Initialized quantum model parameters.
-#         """
-#         q_params = QuantumParams()
+        Returns:
+        --------
+        ModuleParams
+            Initialized quantum model parameters.
+        """
+        q_params = ModuleParams()
 
-#         # pylint: disable=W0212
-#         if isinstance(q_module._ansatz, SimplifiedTwoDesign):
-#             init_rng = jax.random.PRNGKey(random_seed)
-#             q_params["Layer_0"] = [0.1 * jax.random.normal(
-#                 init_rng, shape=shape, dtype=jnp.float32)
-#                 for shape in q_module.params_shape[0]
-#             ]
-#         else:
-#             for i, shape in enumerate(q_module.params_shape):
-#                 init_rng = jax.random.PRNGKey(random_seed)
-#                 q_params[f"Layer_{i}"] = 0.1 * jax.random.normal(
-#                     init_rng, shape=shape, dtype=jnp.float32)[0]
-#                 random_seed += 1
+        # pylint: disable=W0212
+        if isinstance(module._ansatz, SimplifiedTwoDesign):
+            init_rng = jax.random.PRNGKey(random_seed)
+            q_params.append([0.1 * jax.random.normal(
+                init_rng, shape=shape, dtype=jnp.float32)
+                for shape in module.params_shape[0]
+            ])
+        else:
+            for shape in module.params_shape:
+                init_rng = jax.random.PRNGKey(random_seed)
+                q_params.append(0.1 * jax.random.normal(
+                    init_rng, shape=shape, dtype=jnp.float32)[0])
+                random_seed += 1
 
-#         return q_params, random_seed
+        return q_params, random_seed
 
-#     @classmethod
-#     def create(
-#         cls, *,
-#         q_module: QuantumModule,
-#         q_optimizer: GradientTransformation
-#     ) -> "QuantumModuleState":
-#         """
-#         Creates a new instance of QuantumModuleState.
+    @classmethod
+    def create(
+        cls, *,
+        module: QuantumModule,
+        optimizer: GradientTransformation
+    ) -> "QuantumModuleState":
+        """
+        Creates a new instance of QuantumModuleState.
 
-#         Parameters:
-#         -----------
-#         q_module : QuantumModule
-#             Module containing the quantum model.
-#         q_optimizer : GradientTransformation
-#             Optimizer for quantum model parameters.
+        Parameters:
+        -----------
+        module : QuantumModule
+            Module containing the quantum model.
+        optimizer : GradientTransformation
+            Optimizer for quantum model parameters.
 
-#         Returns:
-#         --------
-#         QuantumModuleState
-#             Initialized instance of QuantumModuleState.
-#         """
-#         random_seed = 0
+        Returns:
+        --------
+        QuantumModuleState
+            Initialized instance of QuantumModuleState.
+        """
+        random_seed = 0
 
-#         # Initialize the parameters
-#         q_params, random_seed = cls.init_parameters(
-#             q_module=q_module,
-#             random_seed=random_seed)
+        # Initialize the parameters
+        params, random_seed = cls.init_parameters(
+            module=module,
+            random_seed=random_seed)
 
-#         # Initiate the quantum parameters optimizer
-#         q_opt_state = q_optimizer.init(q_params)
+        # Initiate the quantum parameters optimizer
+        opt_state = optimizer.init(params)
 
-#         # Return the initialized model state instance
-#         return cls(
-#             module_type=ModuleType.QUANTUM,
-#             step=0,
-#             random_seed=random_seed,
-#             q_module=q_module,
-#             q_params=q_params,
-#             q_optimizer=q_optimizer,
-#             q_opt_state=q_opt_state,
-#             amp_policy=None,
-#             loss_scale=None
-#         )
+        # Return the initialized model state instance
+        return cls(
+            module_type=ModuleType.QUANTUM,
+            step=0,
+            random_seed=random_seed,
+            module=module,
+            params=params,
+            optimizer=optimizer,
+            opt_state=opt_state,
+            amp_policy=None,
+            loss_scale=None
+        )
 
-#     def sample_parameters(self) -> "QuantumModuleState":
-#         """
-#         Samples new quantum model parameters.
+    def sample_parameters(self) -> "QuantumModuleState":
+        """
+        Samples new quantum model parameters.
 
-#         Returns:
-#         --------
-#         QuantumModuleState
-#             Updated QuantumModuleState instance with sampled
-#             quantum parameters.
-#         """
-#         random_seed = self.random_seed + 1
+        Returns:
+        --------
+        QuantumModuleState
+            Updated QuantumModuleState instance with sampled
+            quantum parameters.
+        """
+        random_seed = self.random_seed + 1
 
-#         new_params = self.init_parameters(
-#             q_module=self.q_module, random_seed=random_seed)
+        new_params = self.init_parameters(
+            module=self.module, random_seed=random_seed)
 
-#         return self.replace(
-#             q_params=new_params,
-#             random_seed=random_seed
-#         )
+        return self.replace(
+            params=new_params,
+            random_seed=random_seed
+        )
 
-#     def apply_gradients(
-#         self,
-#         grads: QuantumParams
-#     ) -> "QuantumModuleState":
-#         """
-#         Applies gradients to update quantum model parameters.
+    def apply_gradients(
+        self,
+        grads: ModuleParams
+    ) -> "QuantumModuleState":
+        """
+        Applies gradients to update quantum model parameters.
 
-#         Parameters:
-#         -----------
-#         grads : QuantumParams
-#             Gradient array for quantum model.
+        Parameters:
+        -----------
+        grads : ModuleParams
+            Gradient array for quantum model.
 
-#         Returns:
-#         --------
-#         QuantumModuleState
-#             Updated QuantumModuleState instance with applied gradients.
-#         """
-#         updates, new_opt_state = self.q_optimizer.update(
-#             grads, self.q_opt_state, self.q_params)
+        Returns:
+        --------
+        QuantumModuleState
+            Updated QuantumModuleState instance with applied gradients.
+        """
+        updates, new_opt_state = self.optimizer.update(
+            grads, self.opt_state, self.params)
 
-#         new_params = optax.apply_updates(
-#             self.q_params, updates)
+        new_params = optax.apply_updates(
+            self.params, updates)
 
-#         return self.replace(
-#             step=self.step + 1,
-#             q_params=new_params,
-#             q_opt_state=new_opt_state
-#         )
+        return self.replace(
+            step=self.step + 1,
+            params=new_params,
+            opt_state=new_opt_state
+        )
 
-#     def shard(
-#         self,
-#         sharding: NamedSharding
-#     ) -> "QuantumModuleState":
-#         """
-#         Shards the current QuantumModuleState instance across
-#         specified devices.
+    def shard(
+        self,
+        sharding: NamedSharding
+    ) -> "QuantumModuleState":
+        """
+        Shards the current QuantumModuleState instance across
+        specified devices.
 
-#         Parameters
-#         ----------
-#         sharding : NamedSharding
-#             The sharding configuration specifying how to distribute
-#             the state across devices.
+        Parameters
+        ----------
+        sharding : NamedSharding
+            The sharding configuration specifying how to distribute
+            the state across devices.
 
-#         Returns
-#         -------
-#         QuantumModuleState
-#             The sharded state distributed according to the provided
-#             sharding configuration.
-#         """
-#         q_state_replicated = jax.device_put_replicated(
-#             self, list(sharding.device_set))
-#         q_state_sharded = jax.device_put(q_state_replicated, sharding)
+        Returns
+        -------
+        QuantumModuleState
+            The sharded state distributed according to the provided
+            sharding configuration.
+        """
+        q_state_replicated = jax.device_put_replicated(
+            self, list(sharding.device_set))
+        q_state_sharded = jax.device_put(q_state_replicated, sharding)
 
-#         return q_state_sharded
+        return q_state_sharded
 
 
 # class HybridModuleState(PyTreeNode):
@@ -801,5 +802,5 @@ class ClassicalModuleState(PyTreeNode):
 # ]
 
 ModuleState = Union[
-    ClassicalModuleState
+    ClassicalModuleState, QuantumModuleState
 ]
