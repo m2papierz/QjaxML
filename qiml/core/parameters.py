@@ -28,7 +28,7 @@ def list_like(cls):
 
     for _method in [
         '__getitem__', '__setitem__', '__delitem__', '__len__',
-        'append', 'extend', 'insert', 'remove', 'index'
+        '__iter__', 'append', 'extend', 'insert', 'remove', 'index'
     ]:
         setattr(cls, _method, make_method(_method))
 
