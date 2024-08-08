@@ -16,11 +16,13 @@ import seaborn as sns
 import matplotlib.pyplot as plt
 
 from qiml.core.state import QuantumModule
-from qiml.core.parameters import QuantumParams
+from qiml.core.parameters import ModuleParams
 from qiml.qml.circ.ansatz import SimplifiedTwoDesign
 from qiml.utils.logging import Logger
 
 logger = Logger("fisher.py")
+
+# pylint: disable=E1101
 
 
 class FisherInformationMatrix:
@@ -64,7 +66,7 @@ class FisherInformationMatrix:
     def _compute_proba_and_grads(
         self,
         x: jax.Array,
-        q_params: QuantumParams
+        params: ModuleParams
     ) -> Tuple[jax.Array]:
         """
         Compute model output probabilities and their gradients.
@@ -73,7 +75,7 @@ class FisherInformationMatrix:
         ----------
         x : jax.Array
             Input data.
-        q_params : QuantumParams
+        params : ModuleParams
             Quantum model parameters.
 
         Returns
@@ -85,13 +87,13 @@ class FisherInformationMatrix:
         """
         # Compute model output probabilities
         proba = self._q_module.forward_pass(
-            q_params=q_params,  x=x, return_probs=True)
+            params=params,  x=x, return_probs=True)
 
         # Compute derivatives of probabilities with respect
         # to model parameters
         proba_d = jax.jacfwd(
             self._q_module, argnums=(0,)
-        )(q_params, x, True)
+        )(params, x, True)
 
         return proba, proba_d
 
@@ -99,7 +101,7 @@ class FisherInformationMatrix:
     def _fisher_matrix(
         self,
         x: jax.Array,
-        q_params: QuantumParams
+        params: ModuleParams
     ) -> jax.Array:
         """
         Compute the Fisher Information Matrix for a single data point.
@@ -108,7 +110,7 @@ class FisherInformationMatrix:
         ----------
         x : jax.Array
             Input data.
-        q_params : QuantumParams
+        params : ModuleParams
             Quantum model parameters.
 
         Returns
@@ -117,7 +119,7 @@ class FisherInformationMatrix:
             The Fisher Information Matrix.
         """
         proba, proba_d = self._compute_proba_and_grads(
-            x=x, q_params=q_params)
+            x=x, params=params)
 
         # Exclude zero values and calculate 1 / proba
         non_zeros_proba = jnp.where(
@@ -268,34 +270,34 @@ class FisherInformationMatrix:
             'v': jnp.nanmean(_scale(vs))
         }
 
-    def _init_parameters(self) -> List[QuantumParams]:
+    def _init_parameters(self) -> List[ModuleParams]:
         """
         Initialize parameters for the quantum module for each data set.
 
         Returns
         -------
-        parameters : List[QuantumParams]
-            A list of `QuantumParams` objects containing the initialized
+        parameters : List[ModuleParams]
+            A list of `ModuleParams` objects containing the initialized
             parameters for each data point in `self._data`.
         """
         random_seed = 0
 
         parameters = []
-        for i in range(self._data.shape[0]):
-            q_params = QuantumParams()
+        for _ in range(self._data.shape[0]):
+            q_params = ModuleParams()
 
             # pylint: disable=W0212
             if isinstance(self._q_module._ansatz, SimplifiedTwoDesign):
                 init_rng = jax.random.PRNGKey(random_seed)
-                q_params["Layer_0"] = [0.1 * jax.random.normal(
+                q_params.append([0.1 * jax.random.normal(
                     init_rng, shape=shape, dtype=jnp.float32)
                     for shape in self._q_module.params_shape[0]
-                ]
+                ])
             else:
-                for i, shape in enumerate(self._q_module.params_shape):
+                for shape in self._q_module.params_shape:
                     init_rng = jax.random.PRNGKey(random_seed)
-                    q_params[f"Layer_{i}"] = 0.1 * jax.random.normal(
-                        init_rng, shape=shape, dtype=jnp.float32)[0]
+                    q_params.append(0.1 * jax.random.normal(
+                        init_rng, shape=shape, dtype=jnp.float32)[0])
                     random_seed += 1
 
             parameters.append(q_params)

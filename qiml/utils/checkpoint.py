@@ -126,7 +126,7 @@ def save_checkpoint(
 
     # Prepare non-pytree data for serialization
     non_pytree = {
-        "model_name": state.module_name,
+        "module_name": state.module_name,
         "amp_policy": str(state.amp_policy)
     }
 
@@ -167,8 +167,7 @@ def save_checkpoint(
 def load_checkpoint(
     path: Path,
     state: ModuleState,
-    c_optimizer: Optional[optax.GradientTransformation] = None,
-    q_optimizer: Optional[optax.GradientTransformation] = None,
+    optimizer: optax.GradientTransformation,
     epoch: Optional[int] = None
 ):
     """
@@ -180,10 +179,8 @@ def load_checkpoint(
         The directory path where the checkpoint is stored.
     state : ModuleState
         The current model state.
-    c_optimizer : Optional[optax.GradientTransformation], optional
-        Optimizer for the classical model, by default None.
-    q_optimizer : Optional[optax.GradientTransformation], optional
-        Optimizer for the quantum model, by default None.
+    optimizer : optax.GradientTransformation
+        Optimizer for the module.
     epoch : Optional[int], optional
         The specific epoch or checkpoint index to load, by default None.
 
@@ -217,48 +214,35 @@ def load_checkpoint(
     # Deserialize the model state
     module = importlib.import_module(STATES_MODULE)
     d_state = from_bytes(
-        getattr(module, non_pytree["model_name"]), s_state)
+        getattr(module, non_pytree["module_name"]), s_state)
 
-    if d_state["model_type"] != state.model_type:
+    if d_state["module_type"] != state.module_type:
         raise ValueError(
             "Loaded model type does not match the current model type."
         )
 
     # Load classical model state
-    if d_state["model_type"] == ModuleType.CLASSICAL:
-        if c_optimizer is None:
-            raise ValueError("Optimizer for the classical model is required.")
-
+    if d_state["module_type"] == ModuleType.CLASSICAL:
         model_state = ClassicalModuleState(
-            c_module=state.c_module,
-            c_optimizer=c_optimizer,
+            module=state.module,
+            optimizer=optimizer,
             amp_policy=get_policy(non_pytree["amp_policy"]),
             **d_state
         )
 
     # Load quantum model state
-    if d_state["model_type"] == ModuleType.QUANTUM:
-        if q_optimizer is None:
-            raise ValueError("Optimizer for the quantum model is required.")
-
+    if d_state["module_type"] == ModuleType.QUANTUM:
         model_state = QuantumModuleState(
-            q_module=state.q_module,
-            q_optimizer=q_optimizer,
+            module=state.module,
+            optimizer=optimizer,
             **d_state
         )
 
     # Load hybrid model state
-    if d_state["model_type"] == ModuleType.HYBRID:
-        if c_optimizer is None or q_optimizer is None:
-            raise ValueError(
-                "Optimizers for both classical and quantum modules "
-                "are required."
-            )
-
+    if d_state["module_type"] == ModuleType.HYBRID:
         model_state = HybridModuleState(
-            h_module=state.h_module,
-            c_optimizer=c_optimizer,
-            q_optimizer=q_optimizer,
+            module=state.module,
+            optimizer=optimizer,
             amp_policy=get_policy(non_pytree["amp_policy"]),
             **d_state
         )
