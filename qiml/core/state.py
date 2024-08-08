@@ -19,7 +19,7 @@ from flax.struct import PyTreeNode
 from qiml.core.modules import ModuleType
 from qiml.core.modules import ClassicalModule
 from qiml.core.modules import QuantumModule
-# from qiml.core.modules import HybridModule
+from qiml.core.modules import HybridModule
 
 from qiml.core.parameters import ModuleParams
 from qiml.core.parameters import BatchStats
@@ -35,7 +35,27 @@ from qiml.qml.circ.ansatz import SimplifiedTwoDesign
 # pylint: disable=W0223
 
 
-class ClassicalModuleState(PyTreeNode):
+class ModuleState(PyTreeNode):
+    """
+    Represents the state of a module. Handles gradients
+    application and storing of module parameters.
+    """
+    @property
+    def module_name(self):
+        """Return the name of the module class."""
+        return self.module.name
+
+    @property
+    def num_params(self):
+        """Return the number of trainable classical model parameters."""
+        flat_arrs, _ = jax.tree_util.tree_flatten(self.params)
+        num_params = jnp.sum(jnp.array([
+            x.size for a in flat_arrs for x in jax.tree.leaves(a)
+        ]))
+        return num_params
+
+
+class ClassicalModuleState(ModuleState):
     """
     Represents the state of a classical model. Handles gradients
     application and storing of ClassicalModule parameters.
@@ -73,17 +93,6 @@ class ClassicalModuleState(PyTreeNode):
     opt_state: OptState = field(pytree_node=True)
     amp_policy: jmp.Policy = field(pytree_node=False)
     loss_scale: LossScale = field(pytree_node=True)
-
-    @property
-    def module_name(self):
-        """Return the name of the module class."""
-        return self.c_module.name
-
-    # TODO : Fix this
-    @property
-    def num_parameters(self):
-        """Return the number of trainable classical model parameters."""
-        return sum(x.size for x in jax.tree.leaves(self.c_params))
 
     @staticmethod
     def init_parameters(
@@ -291,7 +300,7 @@ class ClassicalModuleState(PyTreeNode):
         return c_state_sharded
 
 
-class QuantumModuleState(PyTreeNode):
+class QuantumModuleState(ModuleState):
     """
     Represents the state of a quantum model. Handles gradients
     application and storing of QuantumModule parameters.
@@ -325,17 +334,6 @@ class QuantumModuleState(PyTreeNode):
     opt_state: OptState = field(pytree_node=True)
     amp_policy: jmp.Policy = None
     loss_scale: LossScale = None
-
-    @property
-    def module_name(self):
-        """Return the name of the module class."""
-        return self.q_module.name
-
-    # TODO : Fix this
-    @property
-    def num_parameters(self):
-        """Return the number of quantum model parameters."""
-        return len(self.q_params.ravel())
 
     @staticmethod
     def init_parameters(
@@ -396,12 +394,10 @@ class QuantumModuleState(PyTreeNode):
         QuantumModuleState
             Initialized instance of QuantumModuleState.
         """
-        random_seed = 0
-
         # Initialize the parameters
         params, random_seed = cls.init_parameters(
             module=module,
-            random_seed=random_seed)
+            random_seed=0)
 
         # Initiate the quantum parameters optimizer
         opt_state = optimizer.init(params)
@@ -495,312 +491,249 @@ class QuantumModuleState(PyTreeNode):
         return q_state_sharded
 
 
-# class HybridModuleState(PyTreeNode):
-#     """
-#     Represents the state of a hybrid model. Handles gradients
-#     application and storing of HybridModule parameters.
+class HybridModuleState(ModuleState):
+    """
+    Represents the state of a hybrid model. Handles gradients
+    application and storing of HybridModule parameters.
 
-#     Attributes
-#     ----------
-#     model_type : ModuleType
-#         The type of model, fixed to 'HYBRID'.
-#     step : Union[int, jax.Array]
-#         Current training step.
-#     random_seed : Union[int, jax.Array]
-#         Random seed for reproducibility.
-#     h_module : HybridModule
-#         The hybrid model module.
-#     c_params : ClassicalParams
-#         Parameters of the classical components.
-#     batch_stats : BatchStats
-#         Batch statistics of the classical components.
-#     q_params : QuantumParams
-#         Parameters of the quantum components.
-#     c_optimizer : GradientTransformation
-#         Optimizer for classical model parameters.
-#     q_optimizer : GradientTransformation
-#         Optimizer for quantum model parameters.
-#     c_opt_state : OptState
-#         Classical optimizer state.
-#     q_opt_state : OptState
-#         Quantum optimizer state.
-#     amp_policy : jmp.Policy
-#         Automatic mixed-precision training policy.
-#     loss_scale : LossScale
-#         Loss scale for mixed-precision training.
-#     """
-#     module_type: ModuleType
-#     step: Union[int, jax.Array]
-#     random_seed: Union[int, jax.Array]
-#     h_module: HybridModule = field(pytree_node=False)
-#     h_params: ModuleParams = field(pytree_node=True)
-#     batch_stats: BatchStats = field(pytree_node=True)
-#     optimizer: GradientTransformation = field(pytree_node=False)
-#     opt_state: OptState = field(pytree_node=True)
-#     amp_policy: jmp.Policy = field(pytree_node=False)
-#     loss_scale: LossScale = field(pytree_node=True)
+    Attributes
+    ----------
+    model_type : ModuleType
+        The type of model, fixed to 'HYBRID'.
+    step : Union[int, jax.Array]
+        Current training step.
+    random_seed : Union[int, jax.Array]
+        Random seed for reproducibility.
+    module : HybridModule
+        The hybrid model module.
+    params : ClassicalParams
+        Parameters of the classical components.
+    batch_stats : BatchStats
+        Batch statistics of the classical components.
+    optimizer : GradientTransformation
+        Optimizer for model parameters.
+    opt_state : OptState
+        Optimizer state.
+    amp_policy : jmp.Policy
+        Automatic mixed-precision training policy.
+    loss_scale : LossScale
+        Loss scale for mixed-precision training.
+    """
+    module_type: ModuleType
+    step: Union[int, jax.Array]
+    random_seed: Union[int, jax.Array]
+    module: HybridModule = field(pytree_node=False)
+    params: ModuleParams = field(pytree_node=True)
+    batch_stats: BatchStats = field(pytree_node=True)
+    optimizer: GradientTransformation = field(pytree_node=False)
+    opt_state: OptState = field(pytree_node=True)
+    amp_policy: jmp.Policy = field(pytree_node=False)
+    loss_scale: LossScale = field(pytree_node=True)
 
-#     @property
-#     def module_name(self):
-#         """Return the name of the module class."""
-#         return self.h_module.name
+    @staticmethod
+    def _init_parameters(
+        module: HybridModule,
+        random_seed: int,
+        amp_policy: jmp.Policy
+    ) -> tuple[ModuleParams, BatchStats, int]:
+        """
+        Initializes hybrid model parameters.
 
-#     @property
-#     def num_parameters(self) -> int:
-#         """Return the number of trainable classical model parameters."""
-#         num_c_params = 0
-#         num_q_params = 0
+        Parameters:
+        -----------
+        module : HybridModule
+            Module containing the quantum model.
+        random_seed : int
+            Random seed for reproducibility.
+        amp_policy : jmp.Policy
+            Automatic mixed-precision training policy.
 
-#         for _, val in self.c_params:
-#             num_c_params += sum(
-#                 x.size for x in jax.tree.leaves(val))
+        Returns:
+        --------
+        tuple[ModuleParams, BatchStats, int]
+            Initialized parameters for all model components.
+        """
+        # Instantiate parameters dataclasses
+        params = ModuleParams()
+        batch_stats = BatchStats()
 
-#         for _, val in self.q_params:
-#             num_q_params += len(val.ravel())
+        # Iterate over module components and init parameters
+        for m in module.components:
+            if isinstance(m, ClassicalModule):
+                c_params, stats = ClassicalModuleState.init_parameters(
+                    module=m, random_seed=random_seed, amp_policy=amp_policy
+                )
+                params.append(c_params)
+                batch_stats.append(stats)
+                random_seed += 1
 
-#         return num_c_params + num_q_params
+            if isinstance(m, QuantumModule):
+                q_params, _ = QuantumModuleState.init_parameters(
+                    module=m, random_seed=random_seed)
+                params.append(q_params)
+                random_seed += 1
 
-#     @staticmethod
-#     def _init_parameters(
-#         h_module: HybridModule,
-#         random_seed: int,
-#         amp_policy: jmp.Policy
-#     ) -> tuple[ClassicalParams, BatchStats, QuantumParams, int]:
-#         """
-#         Initializes hybrid model parameters.
+        return params, batch_stats, random_seed
 
-#         Parameters:
-#         -----------
-#         h_module : HybridModule
-#             Module containing the quantum model.
-#         random_seed : int
-#             Random seed for reproducibility.
-#         amp_policy : jmp.Policy
-#             Automatic mixed-precision training policy.
+    @classmethod
+    def create(
+        cls, *,
+        module: HybridModule,
+        optimizer: GradientTransformation,
+        amp_policy: jmp.Policy = None
+    ) -> "HybridModuleState":
+        """
+        Creates a new instance of HybridModuleState.
 
-#         Returns:
-#         --------
-#         tuple[ClassicalParams, BatchStats, QuantumParams, int]
-#             Initialized parameters for all model components.
-#         """
-#         idx = 0
+        Parameters:
+        -----------
+        module : HybridModule
+            Module containing the hybrid model.
+        optimizer : GradientTransformation
+            Optimizer for model parameters.
+        amp_policy : jmp.Policy
+            Automatic mixed-precision training policy.
 
-#         # Instantiate parameters dataclasses
-#         h_params = ModuleParams()
-#         batch_stats = BatchStats()
+        Returns:
+        --------
+        HybridModuleState
+            Initialized instance of HybridModuleState.
+        """
+        # Set the mixed-precision policy and loss scalling
+        amp_policy, loss_scale = set_amp_policy(
+            amp_policy=amp_policy)
 
-#         # Iterate over module components and init parameters
-#         for m in h_module.components:
-#             if isinstance(m, ClassicalModule):
-#                 params, stats = ClassicalModuleState.init_parameters(
-#                     c_module=m,
-#                     random_seed=random_seed,
-#                     amp_policy=amp_policy
-#                 )
-#                 h_params[f"{ModuleType.CLASSICAL}_{c_idx}"] = params
-#                 batch_stats[f"{ModuleType.CLASSICAL}_{c_idx}"] = stats
-#                 random_seed += 1
-#                 c_idx += 1
+        # Initialize the parameters
+        (
+            params,
+            batch_stats,
+            random_seed
+        ) = cls._init_parameters(
+            module=module,
+            random_seed=0,
+            amp_policy=amp_policy
+        )
 
-#             if isinstance(m, QuantumModule):
-#                 params, _ = QuantumModuleState.init_parameters(
-#                     q_module=m, random_seed=random_seed)
-#                 h_params[f"{ModuleType.QUANTUM}_{q_idx}"] = params
-#                 random_seed += 1
-#                 q_idx += 1
+        # Initiate the parameters optimizers
+        opt_state = optimizer.init(params)
 
-#         return c_params, batch_stats, q_params, random_seed
+        # Return the initialized model state instance
+        return cls(
+            module_type=ModuleType.HYBRID,
+            step=0,
+            random_seed=random_seed,
+            module=module,
+            params=params,
+            batch_stats=batch_stats,
+            optimizer=optimizer,
+            opt_state=opt_state,
+            amp_policy=amp_policy,
+            loss_scale=loss_scale
+        )
 
-#     @classmethod
-#     def create(
-#         cls, *,
-#         hybrid_module: HybridModule,
-#         c_optimizer: GradientTransformation,
-#         q_optimizer: GradientTransformation,
-#         amp_policy: jmp.Policy = None
-#     ) -> "HybridModuleState":
-#         """
-#         Creates a new instance of HybridModuleState.
+    def sample_parameters(self) -> "HybridModuleState":
+        """
+        Samples new hybrid model parameters.
 
-#         Parameters:
-#         -----------
-#         hybrid_module : HybridModule
-#             Module containing the quantum model.
-#         c_optimizer : GradientTransformation
-#             Optimizer for classical model parameters.
-#         q_optimizer : GradientTransformation
-#             Optimizer for quantum model parameters.
-#         amp_policy : jmp.Policy
-#             Automatic mixed-precision training policy.
+        Returns:
+        --------
+        HybridModuleState
+            Updated HybridModuleState instance with sampled parameters.
+        """
+        random_seed = self.random_seed + 1
 
-#         Returns:
-#         --------
-#         HybridModuleState
-#             Initialized instance of HybridModuleState.
-#         """
-#         # Set the mixed-precision policy and loss scalling
-#         amp_policy, loss_scale = set_amp_policy(
-#             amp_policy=amp_policy)
+        (
+            new_params,
+            batch_stats,
+            random_seed
+        ) = self._init_parameters(
+            module=self.module,
+            random_seed=random_seed,
+            amp_policy=self.amp_policy
+        )
 
-#         # Initialize the parameters
-#         (
-#             c_params,
-#             batch_stats,
-#             q_params,
-#             random_seed
-#         ) = cls._init_parameters(
-#             h_module=hybrid_module,
-#             random_seed=0,
-#             amp_policy=amp_policy
-#         )
+        return self.replace(
+            params=new_params,
+            batch_stats=batch_stats,
+            random_seed=random_seed
+        )
 
-#         # Initiate the parameters optimizers
-#         c_opt_state = c_optimizer.init(c_params)
-#         q_opt_state = q_optimizer.init(q_params)
+    def apply_gradients(
+        self,
+        grads: ModuleParams
+    ) -> "HybridModuleState":
+        """
+        Applies gradients to update hybrid model parameters.
 
-#         # Return the initialized model state instance
-#         return cls(
-#             module_type=ModuleType.HYBRID,
-#             step=0,
-#             random_seed=random_seed,
-#             h_module=hybrid_module,
-#             c_params=c_params,
-#             batch_stats=batch_stats,
-#             q_params=q_params,
-#             c_optimizer=c_optimizer,
-#             q_optimizer=q_optimizer,
-#             c_opt_state=c_opt_state,
-#             q_opt_state=q_opt_state,
-#             amp_policy=amp_policy,
-#             loss_scale=loss_scale
-#         )
+        Parameters:
+        -----------
+        grads : ModuleParams
+            Gradients array for hybrid model.
 
-#     def sample_parameters(self) -> "HybridModuleState":
-#         """
-#         Samples new hybrid model parameters.
+        Returns:
+        --------
+        HybridModuleState
+            Updated HybridModuleState instance with applied gradients.
+        """
+        if self.loss_scale is not None:
+            grads = self.loss_scale.unscale(grads)
+            grads_finite = jmp.all_finite(grads)
+            loss_scale = self.loss_scale.adjust(grads_finite)
 
-#         Returns:
-#         --------
-#         HybridModuleState
-#             Updated HybridModuleState instance with sampled parameters.
-#         """
-#         random_seed = self.random_seed + 1
+            # If gradients are finite, apply the updates
+            def update_if_finite(_):
+                updates, new_opt_state = self.optimizer.update(
+                    grads, self.opt_state, self.params)
+                new_params = optax.apply_updates(self.params, updates)
+                return new_params, new_opt_state
 
-#         (
-#             c_params,
-#             batch_stats,
-#             q_params,
-#             random_seed
-#         ) = self._init_parameters(
-#             h_module=self.h_module,
-#             random_seed=random_seed,
-#             amp_policy=self.amp_policy
-#         )
+            # If gradients are not finite, skip applying the updates
+            def skip_update(_):
+                return self.params, self.opt_state
 
-#         return self.replace(
-#             c_params=c_params,
-#             batch_stats=batch_stats,
-#             q_params=q_params,
-#             random_seed=random_seed
-#         )
+            new_params, new_opt_state = jax.lax.cond(
+                grads_finite,
+                update_if_finite,
+                skip_update,
+                operand=None
+            )
+        else:
+            loss_scale = None
 
-#     def apply_gradients(
-#         self,
-#         c_grads: ClassicalParams,
-#         q_grads: QuantumParams
-#     ) -> "HybridModuleState":
-#         """
-#         Applies gradients to update hybrid model parameters.
+            # If no loss scale is used, apply gradients directly
+            updates, new_opt_state = self.optimizer.update(
+                grads, self.opt_state, self.params)
+            new_params = optax.apply_updates(self.params, updates)
 
-#         Parameters:
-#         -----------
-#         c_grads : ClassicalParams
-#             Gradient array for classical models.
-#         q_grads : QuantumParams
-#             Gradient array for quantum models.
+        return self.replace(
+            step=self.step + 1,
+            params=new_params,
+            opt_state=new_opt_state,
+            loss_scale=loss_scale
+        )
 
-#         Returns:
-#         --------
-#         HybridModuleState
-#             Updated HybridModuleState instance with applied gradients.
-#         """
-#         # Apply classical gradients
-#         if self.loss_scale is not None:
-#             c_grads = self.loss_scale.unscale(c_grads)
-#             grads_finite = jmp.all_finite(c_grads)
-#             loss_scale = self.loss_scale.adjust(grads_finite)
+    def shard(
+        self,
+        sharding: NamedSharding
+    ) -> "HybridModuleState":
+        """
+        Shards the current HybridModuleState instance across
+        specified devices.
 
-#             # If gradients are finite, apply the updates
-#             def update_if_finite(_):
-#                 updates, new_c_opt_state = self.c_optimizer.update(
-#                     c_grads, self.c_opt_state, self.c_params)
-#                 new_c_params = optax.apply_updates(self.c_params, updates)
-#                 return new_c_params, new_c_opt_state
+        Parameters
+        ----------
+        sharding : NamedSharding
+            The sharding configuration specifying how to distribute
+            the state across devices.
 
-#             # If gradients are not finite, skip applying the updates
-#             def skip_update(_):
-#                 return self.c_params, self.c_opt_state
+        Returns
+        -------
+        HybridModuleState
+            The sharded state distributed according to the provided
+            sharding configuration.
+        """
+        h_state_replicated = jax.device_put_replicated(
+            self, list(sharding.device_set))
+        h_state_sharded = jax.device_put(h_state_replicated, sharding)
 
-#             new_c_params, new_c_opt_state = jax.lax.cond(
-#                 grads_finite,
-#                 update_if_finite,
-#                 skip_update,
-#                 operand=None
-#             )
-#         else:
-#             loss_scale = None
-
-#             # If no loss scale is used, apply gradients directly
-#             updates, new_c_opt_state = self.c_optimizer.update(
-#                 c_grads, self.c_opt_state, self.c_params)
-#             new_c_params = optax.apply_updates(self.c_params, updates)
-
-#         # Apply quantum gradients
-#         updates, new_q_opt_state = self.q_optimizer.update(
-#             q_grads, self.q_opt_state, self.q_params)
-#         new_q_params = optax.apply_updates(
-#             self.q_params, updates)
-
-#         return self.replace(
-#             step=self.step + 1,
-#             c_params=new_c_params,
-#             q_params=new_q_params,
-#             c_opt_state=new_c_opt_state,
-#             q_opt_state=new_q_opt_state,
-#             loss_scale=loss_scale
-#         )
-
-#     def shard(
-#         self,
-#         sharding: NamedSharding
-#     ) -> "HybridModuleState":
-#         """
-#         Shards the current HybridModuleState instance across
-#         specified devices.
-
-#         Parameters
-#         ----------
-#         sharding : NamedSharding
-#             The sharding configuration specifying how to distribute
-#             the state across devices.
-
-#         Returns
-#         -------
-#         HybridModuleState
-#             The sharded state distributed according to the provided
-#             sharding configuration.
-#         """
-#         h_state_replicated = jax.device_put_replicated(
-#             self, list(sharding.device_set))
-#         h_state_sharded = jax.device_put(h_state_replicated, sharding)
-
-#         return h_state_sharded
-
-
-# ModuleState = Union[
-#     QuantumModuleState, ClassicalModuleState, HybridModuleState
-# ]
-
-ModuleState = Union[
-    ClassicalModuleState, QuantumModuleState
-]
+        return h_state_sharded

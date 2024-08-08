@@ -22,12 +22,12 @@ from qiml.core.modules import Module
 from qiml.core.modules import ModuleType
 from qiml.core.modules import ClassicalModule
 from qiml.core.modules import QuantumModule
-# from qiml.core.modules import HybridModule
+from qiml.core.modules import HybridModule
 
 from qiml.core.state import ModuleState
 from qiml.core.state import ClassicalModuleState
 from qiml.core.state import QuantumModuleState
-# from qiml.core.state import HybridModuleState
+from qiml.core.state import HybridModuleState
 
 from qiml.core.parameters import ModuleParams
 from qiml.core.parameters import BatchStats
@@ -538,220 +538,213 @@ class _QuantumOptimizer(OptimizerBase):
         return module_state
 
 
-# @register_pytree_node_class
-# class _HybridOptimizer(OptimizerBase):
-#     """
-#     Optimizer class for optimization of hybrid model parameters.
+@register_pytree_node_class
+class _HybridOptimizer(OptimizerBase):
+    """
+    Optimizer class for optimization of hybrid model parameters.
 
-#     Parameters
-#     ----------
-#     module : HybridModule
-#         The hybrid model to be optimized.
-#     module_state : HybridModuleState
-#         The state of the hybrid model.
-#     loss_fn : Callable
-#         Loss function to be used.
-#     jitted : bool
-#         Whether to JIT compile the computations.
-#     logger : Optional[Logger]
-#         Logger for logging information, by default None.
-#     ckpt_dir : Optional[Path]
-#         Directory for saving checkpoints, by default None.
-#     sharding : Optional[NamedSharding], optional
-#         Sharding strategy for distributed training, by default None.
-#     """
-#     def __init__(
-#         self,
-#         module: HybridModule,
-#         module_state: HybridModuleState,
-#         loss_fn: Callable,
-#         jitted: bool,
-#         logger: Optional[Logger] = None,
-#         ckpt_dir: Optional[Path] = None,
-#         sharding: Optional[NamedSharding] = None
-#     ) -> None:
-#         super().__init__(
-#             module=module,
-#             module_state=module_state,
-#             loss_fn=loss_fn,
-#             jitted=jitted,
-#             logger=logger,
-#             ckpt_dir=ckpt_dir,
-#             sharding=sharding
-#         )
+    Parameters
+    ----------
+    module : HybridModule
+        The hybrid model to be optimized.
+    module_state : HybridModuleState
+        The state of the hybrid model.
+    loss_fn : Callable
+        Loss function to be used.
+    jitted : bool
+        Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
+    """
+    def __init__(
+        self,
+        module: HybridModule,
+        module_state: HybridModuleState,
+        loss_fn: Callable,
+        jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
+        sharding: Optional[NamedSharding] = None
+    ) -> None:
+        super().__init__(
+            module=module,
+            module_state=module_state,
+            loss_fn=loss_fn,
+            jitted=jitted,
+            logger=logger,
+            ckpt_dir=ckpt_dir,
+            sharding=sharding
+        )
 
-#         if self.jitted:
-#             self._compute_loss = partial(
-#                 jax.jit(self._compute_loss, static_argnums=(5,)))
-#             self._compute_val_loss = jax.jit(self._compute_val_loss)
-#             self._backward_pass = jax.jit(self._backward_pass)
-#             self._apply_updates = jax.jit(self._apply_updates)
+        if self.jitted:
+            self._compute_loss = partial(
+                jax.jit(self._compute_loss, static_argnums=(4,)))
+            self._compute_val_loss = jax.jit(self._compute_val_loss)
+            self._backward_pass = jax.jit(self._backward_pass)
+            self._apply_updates = jax.jit(self._apply_updates)
 
-#     def _compute_loss(
-#         self,
-#         c_params: ClassicalParams,
-#         q_params: QuantumParams,
-#         batch_stats: BatchStats,
-#         batch_xs: jax.Array,
-#         batch_ys: jax.Array,
-#         training: bool,
-#         loss_scale: LossScale
-#     ) -> Union[float, Tuple[float, ClassicalUpdates]]:
-#         """Compute the loss for a batch of data."""
-#         logits, updates = self.module(
-#             c_params=c_params,
-#             q_params=q_params,
-#             batch_stats=batch_stats,
-#             x=batch_xs,
-#             c_training=training,
-#             q_return_probs=False
-#         )
+    def _compute_loss(
+        self,
+        params: ModuleParams,
+        batch_stats: BatchStats,
+        batch_xs: jax.Array,
+        batch_ys: jax.Array,
+        training: bool,
+        loss_scale: LossScale
+    ) -> Union[float, Tuple[float, Updates]]:
+        """Compute the loss for a batch of data."""
+        logits, updates = self.module(
+            params=params,
+            batch_stats=batch_stats,
+            x=batch_xs,
+            c_training=training,
+            q_return_probs=False
+        )
 
-#         loss_val = self._loss_fn(logits, batch_ys).mean()
+        loss_val = self._loss_fn(logits, batch_ys).mean()
 
-#         if loss_scale is not None:
-#             loss_val = loss_scale.scale(loss_val)
+        if loss_scale is not None:
+            loss_val = loss_scale.scale(loss_val)
 
-#         if training:
-#             return loss_val, updates
-#         return loss_val
+        if training:
+            return loss_val, updates
+        return loss_val
 
-#     def _compute_val_loss(
-#         self,
-#         batch_xs: jax.Array,
-#         batch_ys: jax.Array,
-#         module_state: HybridModuleState
-#     ) -> float:
-#         """Compute the validation loss for a batch of data."""
-#         return self._compute_loss(
-#             c_params=module_state.c_params,
-#             batch_stats=module_state.batch_stats,
-#             q_params=module_state.q_params,
-#             batch_xs=batch_xs,
-#             batch_ys=batch_ys,
-#             training=False,
-#             loss_scale=module_state.loss_scale
-#         )
+    def _compute_val_loss(
+        self,
+        batch_xs: jax.Array,
+        batch_ys: jax.Array,
+        module_state: HybridModuleState
+    ) -> float:
+        """Compute the validation loss for a batch of data."""
+        return self._compute_loss(
+            params=module_state.params,
+            batch_stats=module_state.batch_stats,
+            batch_xs=batch_xs,
+            batch_ys=batch_ys,
+            training=False,
+            loss_scale=module_state.loss_scale
+        )
 
-#     def _backward_pass(
-#         self,
-#         batch_xs: jax.Array,
-#         batch_ys: jax.Array,
-#         module_state: HybridModuleState,
-#     ) -> Dict[str, Any]:
-#         """Perform the backward pass and compute gradients."""
-#         # Define the gradients computation function
-#         grad_fn = jax.value_and_grad(
-#             self._compute_loss, argnums=(0, 1), has_aux=True)
+    def _backward_pass(
+        self,
+        batch_xs: jax.Array,
+        batch_ys: jax.Array,
+        module_state: HybridModuleState,
+    ) -> Dict[str, Any]:
+        """Perform the backward pass and compute gradients."""
+        # Define the gradients computation function
+        grad_fn = jax.value_and_grad(
+            self._compute_loss, argnums=0, has_aux=True)
 
-#         # Compute gradients and the loss value for the batch of data
-#         (loss, updates), (c_grads, q_grads) = grad_fn(
-#             module_state.c_params,
-#             module_state.q_params,
-#             batch_stats=module_state.batch_stats,
-#             batch_xs=batch_xs,
-#             batch_ys=batch_ys,
-#             training=True,
-#             loss_scale=module_state.loss_scale
-#         )
+        # Compute gradients and the loss value for the batch of data
+        (loss, updates), grads = grad_fn(
+            module_state.params,
+            batch_stats=module_state.batch_stats,
+            batch_xs=batch_xs,
+            batch_ys=batch_ys,
+            training=True,
+            loss_scale=module_state.loss_scale
+        )
 
-#         return {
-#             "loss": loss,
-#             "updates": updates,
-#             "c_grads": c_grads,
-#             "q_grads": q_grads
-#         }
+        return {
+            "loss": loss,
+            "updates": updates,
+            "grads": grads,
+        }
 
-#     def _apply_updates(
-#         self,
-#         module_state: HybridModuleState,
-#         outputs: Dict[str, Any],
-#     ) -> HybridModuleState:
-#         """Apply updates to the model state."""
-#         # Compute the mean of the gradients across the batch
-#         mean_c_grads = jax.tree.map(
-#             lambda x: jnp.mean(x, axis=0), outputs['c_grads'])
-#         mean_q_grads = jax.tree.map(
-#             lambda x: jnp.mean(x, axis=0), outputs['q_grads'])
+    def _apply_updates(
+        self,
+        module_state: HybridModuleState,
+        outputs: Dict[str, Any],
+    ) -> HybridModuleState:
+        """Apply updates to the model state."""
+        # Compute the mean of the gradients across the batch
+        mean_grads = jax.tree.map(
+            lambda x: jnp.mean(x, axis=0), outputs['grads'])
 
-#         # Update the model state with the mean gradients
-#         module_state = module_state.apply_gradients(
-#             c_grads=mean_c_grads, q_grads=mean_q_grads)
+        # Update the model state with the mean gradients
+        module_state = module_state.apply_gradients(
+            grads=mean_grads)
 
-#         # If using batch normalization, update the batch statistics
-#         if self.module.batch_norm:
-#             mean_updates = jax.tree.map(
-#                 lambda x: jnp.mean(x, axis=0), outputs["updates"])
-#             batch_stats = BatchStats(params=mean_updates.get(
-#                     "batch_stats", module_state.batch_stats))
-#             module_state = module_state.replace(
-#                 batch_stats=batch_stats
-#             )
+        # If using batch normalization, update the batch statistics
+        if self.module.batch_norm:
+            mean_updates = jax.tree.map(
+                lambda x: jnp.mean(x, axis=0), outputs["updates"])
+            module_state = module_state.replace(
+                batch_stats=BatchStats(
+                    [BatchStats(updates) for updates in mean_updates]
+                )
+            )
 
-#         return module_state
+        return module_state
 
 
-# class ParametersOptimizer:
-#     """
-#     Factory class for selecting the appropriate optimizer based
-#     on the model type.
+class ParametersOptimizer:
+    """
+    Factory class for selecting the appropriate optimizer based
+    on the model type.
 
-#     Parameters
-#     ----------
-#     module : Module
-#         The model to be optimized.
-#     module_state : ModuleState
-#         The current state of the model.
-#     loss_fn : Callable
-#         The loss function used for training.
-#     jitted : bool
-#         Whether to JIT compile the computations.
-#     logger : Optional[Logger]
-#         Logger for logging information, by default None.
-#     ckpt_dir : Optional[Path]
-#         Directory for saving checkpoints, by default None.
-#     sharding : Optional[NamedSharding], optional
-#         Sharding strategy for distributed training, by default None.
+    Parameters
+    ----------
+    module : Module
+        The model to be optimized.
+    module_state : ModuleState
+        The current state of the model.
+    loss_fn : Callable
+        The loss function used for training.
+    jitted : bool
+        Whether to JIT compile the computations.
+    logger : Optional[Logger]
+        Logger for logging information, by default None.
+    ckpt_dir : Optional[Path]
+        Directory for saving checkpoints, by default None.
+    sharding : Optional[NamedSharding], optional
+        Sharding strategy for distributed training, by default None.
 
-#     Returns
-#     -------
-#     OptimizerBase
-#         An instance of the appropriate optimizer class.
-#     """
-#     def __new__(
-#         cls,
-#         module: Module,
-#         module_state: ModuleState,
-#         loss_fn: Callable,
-#         jitted: bool,
-#         logger: Optional[Logger] = None,
-#         ckpt_dir: Optional[Path] = None,
-#         sharding: Optional[NamedSharding] = None
-#     ):
-#         # Dictionary mapping model types to their respective optimizer classes
-#         optimizer_mapping = {
-#             ModuleType.CLASSICAL: _ClassicalOptimizer,
-#             ModuleType.QUANTUM: _QuantumOptimizer,
-#             ModuleType.HYBRID: _HybridOptimizer
-#         }
+    Returns
+    -------
+    OptimizerBase
+        An instance of the appropriate optimizer class.
+    """
+    def __new__(
+        cls,
+        module: Module,
+        module_state: ModuleState,
+        loss_fn: Callable,
+        jitted: bool,
+        logger: Optional[Logger] = None,
+        ckpt_dir: Optional[Path] = None,
+        sharding: Optional[NamedSharding] = None
+    ):
+        # Dictionary mapping model types to their respective optimizer classes
+        optimizer_mapping = {
+            ModuleType.CLASSICAL: _ClassicalOptimizer,
+            ModuleType.QUANTUM: _QuantumOptimizer,
+            ModuleType.HYBRID: _HybridOptimizer
+        }
 
-#         # Retrieve the appropriate optimizer class based on the model type
-#         optimizer_class = optimizer_mapping.get(module_state.module_type)
+        # Retrieve the appropriate optimizer class based on the model type
+        optimizer_class = optimizer_mapping.get(module_state.module_type)
 
-#         # Create an instance of the selected optimizer class
-#         instance = super(ParametersOptimizer, cls).__new__(optimizer_class)
+        # Create an instance of the selected optimizer class
+        instance = super(ParametersOptimizer, cls).__new__(optimizer_class)
 
-#         # Initialize the instance with the provided model and model state
-#         optimizer_class.__init__(
-#             instance,
-#             module=module,
-#             module_state=module_state,
-#             loss_fn=loss_fn,
-#             jitted=jitted,
-#             logger=logger,
-#             ckpt_dir=ckpt_dir,
-#             sharding=sharding
-#         )
+        # Initialize the instance with the provided model and model state
+        optimizer_class.__init__(
+            instance,
+            module=module,
+            module_state=module_state,
+            loss_fn=loss_fn,
+            jitted=jitted,
+            logger=logger,
+            ckpt_dir=ckpt_dir,
+            sharding=sharding
+        )
 
-#         # Return the initialized instance
-#         return instance
+        # Return the initialized instance
+        return instance
