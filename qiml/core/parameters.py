@@ -55,9 +55,8 @@ class ModuleParams:
         return self.params
 
 
-@list_like
 @struct.dataclass
-class BatchStats:
+class BatchStats(ModuleParams):
     """
     Dataclass storing classical module batch statistics.
 
@@ -66,9 +65,15 @@ class BatchStats:
     params : List[Any]
         A list with batch statistics.
     """
-    params: List[Any] = struct.field(
-        default_factory=list, pytree_node=True)
 
-    def as_list(self):
-        """Returns the entire batch statistics list."""
-        return self.params
+
+@struct.dataclass
+class Updates(ModuleParams):
+    """
+    Dataclass storing classical modules updates.
+
+    Attributes
+    ----------
+    params : List[Any]
+        A list with classical modules updates.
+    """
