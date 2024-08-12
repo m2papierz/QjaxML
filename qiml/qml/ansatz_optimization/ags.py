@@ -17,8 +17,8 @@ from qiml.qml.circ.data_encoding import FeatureMap
 from qiml.qml.analysis.fisher import FisherInformationMatrix
 
 from qiml.qml.ansatz_optimization.tape import OperationsTape
-from qiml.qml.ansatz_optimization.metaheuristic import compute_fitness
 from qiml.qml.ansatz_optimization.metaheuristic import crossover
+from qiml.qml.ansatz_optimization.metaheuristic import evaluate_population
 from qiml.utils.logging import Logger
 
 logger = Logger("AGS")
@@ -92,23 +92,24 @@ class AnsatzGeneticSearch:
         jax.Array
             The objective values computed from the FIM statistics.
         """
-        def _objectives(t, ti, v):
-            return t, -v, -ti
+        def _objectives(trace, diag_var, entropy):
+            return trace, -diag_var, entropy
 
-        # Create ansatz from the operations list
-        ansatz = Ansatz(
-            self._num_qubits,
-            num_params=tape.num_params,
-            variational_form=tape.op_tape
-        )
-
-        # Instantiate quantum model with created ansatz
-        q_module = QuantumModule(
-            self._num_qubits, ansatz=ansatz, feature_map=self._f_map)
-
-        # Create Fisher Information Matrix
+        # Create Fisher Information Matrix with QuantumModule using
+        # operations from the provided tape
         fim = FisherInformationMatrix(
-            q_module=q_module, data=self._dataset, jax_device=self._device)
+            q_module=QuantumModule(
+                self._num_qubits,
+                ansatz=Ansatz(
+                    self._num_qubits,
+                    num_params=tape.num_params,
+                    variational_form=tape.op_tape
+                ),
+                feature_map=self._f_map
+            ),
+            data=self._dataset,
+            jax_device=self._device
+        )
 
         # Retrieve statistics from the FIM and compute the objectives
         return _objectives(**fim.get_stats())
@@ -147,15 +148,13 @@ class AnsatzGeneticSearch:
                 OperationsTape(**self._tape_args) for _ in range(size)
             ]
 
-            # Evaluate the fitness of each individual
-            objectives = np.array(
-                [self._objective(p) for p in round_population])
-            fitness = compute_fitness(round_population, objectives)
-
-            # Get the indices of the top individuals
-            sorted_indices = np.argsort(fitness)[:samples_per_round]
-            warmup_population.extend(
-                round_population[i] for i in sorted_indices)
+            # Evaluate the round population and extend the warmup population
+            round_population, _ = evaluate_population(
+                objective_fn=self._objective,
+                population=round_population,
+                return_size=samples_per_round
+            )
+            warmup_population.extend(round_population)
 
         # Return the final warmup population
         return warmup_population
@@ -198,16 +197,11 @@ class AnsatzGeneticSearch:
             time_start = time.time()
 
             # Evaluate fitness of the population
-            objectives = np.array(
-                [self._objective(p) for p in population])
-            fitness = compute_fitness(
-                population=population, objectives=objectives)
-
-            # Keep the elite of the population
-            best_individual = population[np.argmax(fitness)]
-            population = [
-                population[i] for i in np.argsort(fitness)
-            ][:len(population) // 4]
+            population, best = evaluate_population(
+                objective_fn=self._objective,
+                population=population,
+                return_size=len(population) // 4
+            )
 
             # Reproduce to fill the population
             new_population = population.copy()
@@ -229,23 +223,21 @@ class AnsatzGeneticSearch:
             # Update population ensuring that best is not mutated
             population = new_population
             new_population[
-                np.random.randint(len(new_population))] = best_individual
+                np.random.randint(len(new_population))] = best
 
             logger.info(
                 f"Generation {gen + 1} - "
+                f"Best objectives: "
+                f"{[f'{float(o):.5f}' for o in self._objective(best)]} - "
                 f"time/gen: {time.time() - time_start:.3f} sec"
             )
 
         # Evaluate the final population's fitness
-        final_objectives = np.array(
-            [self._objective(p) for p in population])
-        final_fitness = compute_fitness(
-            population=population, objectives=final_objectives)
-
-        # Get the indices of the n_best individuals
-        best_individuals = [
-            population[i] for i in np.argsort(
-                final_fitness)[:n_best_return]]
+        best_individuals, _ = evaluate_population(
+            objective_fn=self._objective,
+            population=population,
+            return_size=n_best_return
+        )
 
         logger.success("Ansatz evolutionary search finished!")
 
