@@ -36,6 +36,9 @@ def crossover(
     Tuple[OperationsTape, OperationsTape]
         A tuple containing the two offspring resulting from the crossover.
     """
+    qubits = parent1.num_qubits
+    m_rate = parent1.mutation_rate
+
     # Choose a crossover point avoiding the very start and end
     c_point = np.random.randint(
         1, min(len(parent1.op_tape), len(parent2.op_tape)))
@@ -47,10 +50,10 @@ def crossover(
         :c_point] + parent1.op_tape[c_point:]
 
     # Create new offspring objects with the combined tapes
-    offspring1 = parent1.copy()
-    offspring1.new_operations(op_tape=offspring_tape_1)
-    offspring2 = parent2.copy()
-    offspring2.new_operations(op_tape=offspring_tape_2)
+    offspring1 = OperationsTape.from_op_list(
+        num_qubits=qubits, mutation_rate=m_rate, op_tape=offspring_tape_1)
+    offspring2 = OperationsTape.from_op_list(
+        num_qubits=qubits, mutation_rate=m_rate, op_tape=offspring_tape_2)
 
     return offspring1, offspring2
 
