@@ -5,6 +5,7 @@ Strength Pareto Evolutionary Algorithm (SPEA)
 import time
 from typing import List
 from typing import Optional
+from pathlib import Path
 
 import jax
 import numpy as np
@@ -19,6 +20,7 @@ from qiml.qml.analysis.fisher import FisherInformationMatrix
 from qiml.qml.ansatz_optimization.tape import OperationsTape
 from qiml.qml.ansatz_optimization.metaheuristic import crossover
 from qiml.qml.ansatz_optimization.metaheuristic import evaluate_population
+from qiml.qml.ansatz_optimization.serialization import save_tapes
 from qiml.utils.logging import Logger
 
 logger = Logger("AGS")
@@ -164,7 +166,8 @@ class AnsatzGeneticSearch:
         n_generations: int,
         population_size: Optional[int] = 100,
         warmup_rounds: Optional[int] = 5,
-        n_best_return: Optional[int] = 1
+        n_best_return: Optional[int] = 1,
+        save_path: Optional[Path] = None
     ) -> OperationsTape:
         """
         Runs the genetic search algorithm for a specified number of
@@ -182,6 +185,8 @@ class AnsatzGeneticSearch:
             The number of warmup rounds to perform, default is 5.
         n_best_return : Optional[int]
             The number of best individuals to return, default is 1.
+        save_path : Optional[Path]
+            The path where to save the best tapes.
 
         Returns
         -------
@@ -240,5 +245,9 @@ class AnsatzGeneticSearch:
         )
 
         logger.success("Ansatz evolutionary search finished!")
+
+        # If save_path is given savew the best tapes
+        if save_path is not None:
+            save_tapes(tapes=best_individuals, path=save_path)
 
         return best_individuals
