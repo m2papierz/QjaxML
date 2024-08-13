@@ -1,5 +1,5 @@
 """
-Module providing checkpoint utilities.
+Module providing state I/O utilities.
 """
 import re
 import json
@@ -20,13 +20,13 @@ from qiml.core.state import QuantumModuleState
 from qiml.core.state import HybridModuleState
 from qiml.utils.logging import Logger
 
-checkpoint_logging = Logger("checkpoint")
+logger = Logger("I/O")
 
 NO_PYTREE_LENGTH_BYTES = 4
 STATES_MODULE = "qiml.core.state"
 
 
-def _get_checkpoint_filename(
+def _get_filename(
     path: str,
     base_name: str,
     index: Optional[int] = None,
@@ -34,7 +34,7 @@ def _get_checkpoint_filename(
     extension: Optional[str] = "qiml"
 ) -> str:
     """
-    Generate a filename for saving or loading model checkpoints.
+    Generate a filename for saving or loading model states.
 
     Parameters
     ----------
@@ -78,7 +78,7 @@ def _get_checkpoint_filename(
             )
         except ValueError as e:
             raise ValueError(
-                "Invalid checkpoint name format detected."
+                "Invalid filename name format detected."
             ) from e
 
         # Determine the next file name based on the highest index
@@ -92,33 +92,33 @@ def _get_checkpoint_filename(
     # If no files are found
     if not saving:
         raise FileNotFoundError(
-            f"No checkpoints found at {path} with base name {base_name}."
+            f"No filenames found at {path} with base name {base_name}."
         )
 
     # If no files are found, start with index 0
     return f"{filename}.0{extension}"
 
 
-def save_checkpoint(
+def save_state(
     path: Path,
     state: ModuleState,
     epoch: int,
 ) -> None:
     """
-    Save a model checkpoint.
+    Save a model state.
 
     Parameters
     ----------
     path : Path
-        The directory path where the checkpoint will be saved.
+        The directory path where the state will be saved.
     state : ModuleState
         The current model state to be saved.
     epoch : int
-        The specific epoch or checkpoint index to save.
+        The specific epoch or index to save.
     """
-    # Create checkpoint directory if it does not exist
+    # Create save directory if it does not exist
     if not path.is_dir():
-        checkpoint_logging.warning(
+        logger.warning(
             f"Output directory {path} does not exist, "
             f"will attempt to create it."
         )
@@ -130,8 +130,8 @@ def save_checkpoint(
         "amp_policy": str(state.amp_policy)
     }
 
-    # Get the checkpoint filename
-    file_path = path / _get_checkpoint_filename(
+    # Get the save filename
+    file_path = path / _get_filename(
         path=path, base_name=state.module_name, index=epoch, saving=True)
 
     # Save the model state file
@@ -155,50 +155,50 @@ def save_checkpoint(
 
             # Save the serialized model state
             f.write(serialized_state)
-    except Exception as e:
-        raise RuntimeError(
-            "An error occurred while saving the checkpoint."
+    except IOError as e:
+        raise IOError(
+            "An error occurred while saving the state."
         ) from e
 
     # Log the successs
-    checkpoint_logging.success(f"Saved model state: {file_path}")
+    logger.success(f"Saved model state: {file_path}")
 
 
-def load_checkpoint(
+def load_state(
     path: Path,
     state: ModuleState,
     optimizer: optax.GradientTransformation,
     epoch: Optional[int] = None
 ):
     """
-    Load a model checkpoint.
+    Load a model state.
 
     Parameters
     ----------
     path : Path
-        The directory path where the checkpoint is stored.
+        The directory path where the state is stored.
     state : ModuleState
         The current model state.
     optimizer : optax.GradientTransformation
         Optimizer for the module.
     epoch : Optional[int], optional
-        The specific epoch or checkpoint index to load, by default None.
+        The specific epoch or index to load, by default None.
 
     Returns
     -------
     ModuleState
         The loaded model state.
     """
-    # Check if checkpoint directory exists
+    # Check if load directory exists
     if not Path(path).is_dir():
-        checkpoint_logging.warning(
-            f"Provided checkpoint directory {path} "
+        logger.warning(
+            f"Provided state load directory {path} "
             f"does not exist, skipping load."
         )
         return 0
 
-    # Get the checkpoint filename
-    file_path = path / _get_checkpoint_filename(
+    # Get the state filename
+    file_path = path / _get_filename(
         path=path, base_name=state.module_name, index=epoch, saving=False)
 
     with open(file_path, 'rb') as f:
@@ -247,6 +247,6 @@ def load_checkpoint(
             **d_state
         )
 
-    checkpoint_logging.success(f"Loaded checkpoint file {file_path}.")
+    logger.success(f"Loaded state file {file_path}.")
 
     return model_state

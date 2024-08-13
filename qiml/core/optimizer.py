@@ -35,7 +35,7 @@ from qiml.core.parameters import Updates
 
 from qiml.utils.mixed_precision import LossScale
 from qiml.utils.dataloading import JaxDataloader
-from qiml.utils.checkpoint import save_checkpoint
+from qiml.utils.state_io import save_state
 from qiml.utils.logging import Logger
 
 # pylint: disable=E0202
@@ -60,7 +60,7 @@ class OptimizerBase:
     logger : Optional[Logger]
         Logger for logging information, by default None.
     ckpt_dir : Optional[Path]
-        Directory for saving checkpoints, by default None.
+        Directory for saving states, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
     """
@@ -269,11 +269,11 @@ class OptimizerBase:
                     f"time/epoch: {time.time() - time_start:.5f} sec"
                 )
 
-            # Save the best model checkpoint
+            # Save the best model state
             if self._ckpt_dir:
                 if val_loss < best_val_loss:
                     best_val_loss = val_loss
-                    save_checkpoint(
+                    save_state(
                         path=self._ckpt_dir,
                         state=self.module_state,
                         epoch=epoch
@@ -303,7 +303,7 @@ class _ClassicalOptimizer(OptimizerBase):
     logger : Optional[Logger]
         Logger for logging information, by default None.
     ckpt_dir : Optional[Path]
-        Directory for saving checkpoints, by default None.
+        Directory for saving states, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
     """
@@ -447,7 +447,7 @@ class _QuantumOptimizer(OptimizerBase):
     logger : Optional[Logger]
         Logger for logging information, by default None.
     ckpt_dir : Optional[Path]
-        Directory for saving checkpoints, by default None.
+        Directory for saving states, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
     """
@@ -556,7 +556,7 @@ class _HybridOptimizer(OptimizerBase):
     logger : Optional[Logger]
         Logger for logging information, by default None.
     ckpt_dir : Optional[Path]
-        Directory for saving checkpoints, by default None.
+        Directory for saving states, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
     """
@@ -702,7 +702,7 @@ class ParametersOptimizer:
     logger : Optional[Logger]
         Logger for logging information, by default None.
     ckpt_dir : Optional[Path]
-        Directory for saving checkpoints, by default None.
+        Directory for saving states, by default None.
     sharding : Optional[NamedSharding], optional
         Sharding strategy for distributed training, by default None.
 
