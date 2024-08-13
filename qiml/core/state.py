@@ -48,7 +48,7 @@ class ModuleState(PyTreeNode):
     @property
     def num_params(self):
         """Return the number of trainable classical model parameters."""
-        flat_arrs, _ = jax.tree_util.tree_flatten(self.params)
+        flat_arrs = jax.tree_util.tree_leaves(self.params)
         num_params = jnp.sum(jnp.array([
             x.size for a in flat_arrs for x in jax.tree.leaves(a)
         ]))
@@ -143,7 +143,7 @@ class ClassicalModuleState(ModuleState):
 
     @classmethod
     def create(
-        cls, *,
+        cls,
         module: ClassicalModule,
         optimizer: GradientTransformation,
         amp_policy: jmp.Policy = None
@@ -375,7 +375,7 @@ class QuantumModuleState(ModuleState):
 
     @classmethod
     def create(
-        cls, *,
+        cls,
         module: QuantumModule,
         optimizer: GradientTransformation
     ) -> "QuantumModuleState":
@@ -577,7 +577,7 @@ class HybridModuleState(ModuleState):
 
     @classmethod
     def create(
-        cls, *,
+        cls,
         module: HybridModule,
         optimizer: GradientTransformation,
         amp_policy: jmp.Policy = None

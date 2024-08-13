@@ -15,9 +15,9 @@ from jax.scipy.special import logsumexp
 import seaborn as sns
 import matplotlib.pyplot as plt
 
-from qiml.core.state import QuantumModule
+from qiml.core.modules import QuantumModule
+from qiml.core.state import QuantumModuleState as QState
 from qiml.core.parameters import ModuleParams
-from qiml.qml.circ.ansatz import SimplifiedTwoDesign
 from qiml.utils.logging import Logger
 
 logger = Logger("fisher.py")
@@ -237,9 +237,10 @@ class FisherInformationMatrix:
         -------
         Dict[str, jax.Array]
             A dictionary containing the following statistics:
-            - 't': The mean of the normalized traces.
-            - 'ti': The mean of the normalized traces of the inverse.
-            - 'v': The mean of the normalized variances of the diagonals.
+            - 'trace': The mean of the normalized traces.
+            - 'diag_var': The mean of the normalized variances of the
+                          diagonals.
+            - 'entropy': The Shannon entropy of the matrix
         """
         def _scale(arr: jax.Array) -> jax.Array:
             """Normalize an array to the range [0, 1]."""
@@ -255,19 +256,29 @@ class FisherInformationMatrix:
         def _compute_stats(matrix: jax.Array) -> jax.Array:
             """Compute statistics for a single matrix."""
             matrix = self._norm_fisher(matrix)
+
+            # Comput the trace
             t = jnp.trace(matrix)
-            ti = jnp.trace(jnp.linalg.pinv(matrix))
+
+            # Compute the variance of diagonal
             v = jnp.var(jnp.diagonal(matrix))
-            return t, ti, v
+
+            # Compute the entropy
+            eigvals = jnp.maximum(
+                jax.scipy.linalg.eigh(matrix, eigvals_only=True), 1e-10)
+            probas = eigvals / jnp.sum(eigvals)
+            e = -jnp.sum(probas * jnp.log(probas))
+
+            return t, v, e
 
         # Run vectorized computation
-        ts, tis, vs = jax.vmap(
+        ts, vs, es = jax.vmap(
             _compute_stats, in_axes=(0,))(jnp.stack(matrices))
 
         return {
-            't': jnp.nanmean(_scale(ts)),
-            'ti': jnp.nanmean(_scale(tis)),
-            'v': jnp.nanmean(_scale(vs))
+            'trace': jnp.nanmean(_scale(ts)),
+            'diag_var': jnp.nanmean(_scale(vs)),
+            'entropy': jnp.nanmean(_scale(es))
         }
 
     def _init_parameters(self) -> List[ModuleParams]:
@@ -284,22 +295,8 @@ class FisherInformationMatrix:
 
         parameters = []
         for _ in range(self._data.shape[0]):
-            q_params = ModuleParams()
-
-            # pylint: disable=W0212
-            if isinstance(self._q_module._ansatz, SimplifiedTwoDesign):
-                init_rng = jax.random.PRNGKey(random_seed)
-                q_params.append([0.1 * jax.random.normal(
-                    init_rng, shape=shape, dtype=jnp.float32)
-                    for shape in self._q_module.params_shape[0]
-                ])
-            else:
-                for shape in self._q_module.params_shape:
-                    init_rng = jax.random.PRNGKey(random_seed)
-                    q_params.append(0.1 * jax.random.normal(
-                        init_rng, shape=shape, dtype=jnp.float32)[0])
-                    random_seed += 1
-
+            q_params, random_seed = QState.init_parameters(
+                module=self._q_module, random_seed=random_seed)
             parameters.append(q_params)
 
         return parameters
@@ -364,7 +361,7 @@ class FisherInformationMatrix:
         Plots the Fisher Information Matrix (FIM).
         """
         norm_matrix = self.get_matrix(normalize=True)
-        sns.heatmap(norm_matrix, cmap="Greens", linewidths=0.8, annot=True)
+        sns.heatmap(norm_matrix, cmap="Greens", linewidths=0.8, annot=False)
         plt.show()
 
     def plot_spectrum(self) -> None:
