@@ -202,18 +202,20 @@ class QuantumModule:
     ----------
     num_qubits : int
         Number of qubits in the quantum circuit.
-    ansatz : VariationalForm
-        The variational form (ansatz) used in the quantum circuit.
+    ansatz : Union[VariationalForm, List[VariationalForm]]
+        The variational form or a list of variational forms to use
     feature_map : Optional[FeatureMap]
-        Feature map for encoding data into the quantum circuit.
-    num_layers : int
-        Number of layers in the quantum circuit.
-    measurement_op : Callable
-        Measurement operation used in the quantum circuit.
-    num_measurements : int
-        Number of measurements to perform.
-    data_reuploading : bool
-        Whether to use data reuploading in the quantum circuit.
+        The feature map to use for embedding classical data, by default None.
+    num_layers : Optional[int]
+        Number of layers in the quantum circuit, i.e. the number of the
+        repetitions of the ansatz, by default 1.
+    measurement_op : Optional[Callable]
+        The measurement operation to apply on the quantum circuit,
+        by default qml.PauliZ.
+    num_measurements : Optional[int]
+        The number of measurements to perform, by default 1.
+    data_reuploading : Optional[bool]
+        Whether to use data reuploading in the circuit, by default False.
     """
     def __init__(
         self,
@@ -244,26 +246,26 @@ class QuantumModule:
         if isinstance(ansatz, SimplifiedTwoDesign) and num_layers != 1:
             logger.warning(
                 "For SimplifiedTwoDesign the number of layers needs to "
-                "be defined during the class instantiation. Setting the "
-                "num_layers to 1."
+                "be defined during the SimplifiedTwoDesign instantiation. "
+                "Setting the num_layers to 1."
             )
             num_layers = 1
 
         if isinstance(ansatz, list):
             if num_layers != 1:
                 logger.warning(
-                    "If the list of ansatz is provided, the number of "
-                    "layers is defined by the number of ansatz in the list. "
-                    "Setting num_layers parameter to 1."
+                    f"If the list of ansatz is provided, the number of "
+                    f"layers is defined by the number of ansatz in the list. "
+                    f"Setting num_layers parameter to: {len(ansatz)}."
                 )
-                num_layers = 1
+                num_layers = len(ansatz)
             if any(isinstance(a, SimplifiedTwoDesign) for a in ansatz):
                 logger.warning(
                     "For SimplifiedTwoDesign the number of layers needs to "
-                    "be defined during the class instantiation, hence one "
-                    "cannot provide the list of SimplifiedTwoDesign ansatz. "
-                    "Setting ansatz to the first SimplifiedTwoDesign instance "
-                    "in the list."
+                    "be defined during the SimplifiedTwoDesign instantiation, "
+                    "hence one cannot provide the list of SimplifiedTwoDesign "
+                    "ansatz. Setting ansatz to the first SimplifiedTwoDesign "
+                    "instance in the list."
                 )
                 ansatz = ansatz[0]
         else:
@@ -277,7 +279,7 @@ class QuantumModule:
         self._data_reuploading = data_reuploading
 
         self.num_measurements = num_measurements
-        self.params_shape = self._set_params_shape()
+        self.params_shape = self._set_params_shape(depth=1)
 
         self.device = qml.device(
             name="default.qubit", wires=self._num_qubits)
@@ -311,9 +313,17 @@ class QuantumModule:
         """
         return isinstance(measurement_op(0), qml.operation.Operation)
 
-    def _set_params_shape(self) -> List[Tuple[int]]:
+    def _set_params_shape(
+        self,
+        depth: int
+    ) -> List[Tuple[int]]:
         """
         Determines the shape of the module parameters for all ansatz.
+
+        Parameters
+        ----------
+        depth : int
+            The depth of the quantum circuit, used to repeat the parameters.
 
         Returns
         -------
@@ -336,11 +346,11 @@ class QuantumModule:
                 params_shape.append(
                     _ansatz_params_shape(ansatz))
         else:
-            # Define shape of parameters per ansatz fpr each layer
+            # Define shape of parameters per ansatz for each layer
             for _ in range(self._num_layers):
                 params_shape.append(
                     _ansatz_params_shape(self._ansatz[0]))
-        return params_shape
+        return depth, params_shape
 
     def quantum_circuit(
         self,
@@ -371,9 +381,6 @@ class QuantumModule:
             else:
                 self._ansatz[0].apply(params=params[i])
 
-            # Insert a barrier for visual clarity
-            qml.Barrier(only_visual=True)
-
     def draw_circuit(
         self,
         params: ModuleParams,
@@ -389,10 +396,14 @@ class QuantumModule:
         device_expansion : bool, optional
             Whether to use device expansion strategy, by default False.
         """
+        # Extract the depth of the quantum circuit
+        depth, _ = self.params_shape
+
+        # Initiate auxilary data
         if isinstance(self._feature_map, AmplitudeEmbedding):
-            aux_input = jnp.zeros(2 ** self._num_qubits)
+            aux_input = jnp.zeros(depth * 2 ** self._num_qubits)
         else:
-            aux_input = jnp.zeros(self._num_qubits)
+            aux_input = jnp.zeros(depth * self._num_qubits)
 
         @qml.qnode(device=qml.device("default.qubit", self._num_qubits))
         def draw_q_node(data, params):
