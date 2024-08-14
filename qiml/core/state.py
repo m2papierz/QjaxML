@@ -3,6 +3,7 @@ Module providing classes for handling quantum, calssical and hybrid
 modules parameters.
 """
 from typing import Union
+from typing import Tuple
 
 import jmp
 import jax
@@ -339,7 +340,7 @@ class QuantumModuleState(ModuleState):
     def init_parameters(
         module: QuantumModule,
         random_seed: int
-    ) -> ModuleParams:
+    ) -> Tuple[ModuleParams, int]:
         """
         Initializes quantum model parameters.
 
@@ -352,26 +353,34 @@ class QuantumModuleState(ModuleState):
 
         Returns:
         --------
-        ModuleParams
-            Initialized quantum model parameters.
+        Tuple[ModuleParams, int]
+            Initialized quantum model parameters and updated random seed.
         """
-        q_params = ModuleParams()
+        depth, shapes = module.params_shape
 
-        # pylint: disable=W0212
-        if isinstance(module._ansatz, SimplifiedTwoDesign):
-            init_rng = jax.random.PRNGKey(random_seed)
-            q_params.append([0.1 * jax.random.normal(
-                init_rng, shape=shape, dtype=jnp.float32)
-                for shape in module.params_shape[0]
-            ])
-        else:
-            for shape in module.params_shape:
+        q_params_list = []
+        for _ in range(depth):
+            q_params = ModuleParams()
+
+            # pylint: disable=W0212
+            if isinstance(module._ansatz, SimplifiedTwoDesign):
                 init_rng = jax.random.PRNGKey(random_seed)
-                q_params.append(0.1 * jax.random.normal(
-                    init_rng, shape=shape, dtype=jnp.float32)[0])
-                random_seed += 1
+                q_params.append([0.1 * jax.random.normal(
+                    init_rng, shape=shape, dtype=jnp.float32)
+                    for shape in shapes[0]
+                ])
+            else:
+                for shape in shapes:
+                    init_rng = jax.random.PRNGKey(random_seed)
+                    q_params.append(0.1 * jax.random.normal(
+                        init_rng, shape=shape, dtype=jnp.float32)[0])
+                    random_seed += 1
 
-        return q_params, random_seed
+            q_params_list.append(q_params)
+
+        if depth == 1:
+            return q_params_list[0], random_seed
+        return q_params_list, random_seed
 
     @classmethod
     def create(
