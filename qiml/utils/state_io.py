@@ -20,7 +20,7 @@ from qiml.core.state import QuantumModuleState
 from qiml.core.state import HybridModuleState
 from qiml.utils.logging import Logger
 
-logger = Logger("I/O")
+logger = Logger("state_io")
 
 NO_PYTREE_LENGTH_BYTES = 4
 STATES_MODULE = "qiml.core.state"
@@ -78,7 +78,7 @@ def _get_filename(
             )
         except ValueError as e:
             raise ValueError(
-                "Invalid filename name format detected."
+                "Invalid filename format detected."
             ) from e
 
         # Determine the next file name based on the highest index
