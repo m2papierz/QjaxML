@@ -83,15 +83,18 @@ def test_zz_feature_map():
             qml.RZ(2.0 * features[:, i], wires=[i])
 
         qml.CZ(wires=[0, 1])
-        qml.RZ(2.0 * (np.pi - features[:, 0]) * (np.pi - features[:, 1]),wires=[1])
+        qml.RZ(2.0 * (np.pi - features[:, 0]) * (
+            np.pi - features[:, 1]), wires=[1])
         qml.CZ(wires=[0, 1])
 
         qml.CZ(wires=[0, 2])
-        qml.RZ(2.0 * (np.pi - features[:, 0]) * (np.pi - features[:, 2]), wires=[2])
+        qml.RZ(2.0 * (np.pi - features[:, 0]) * (
+            np.pi - features[:, 2]), wires=[2])
         qml.CZ(wires=[0, 2])
 
         qml.CZ(wires=[1, 2])
-        qml.RZ(2.0 * (np.pi - features[:, 1]) * (np.pi - features[:, 2]), wires=[2])
+        qml.RZ(2.0 * (np.pi - features[:, 1]) * (
+            np.pi - features[:, 2]), wires=[2])
         qml.CZ(wires=[1, 2])
 
     n_qubits = 3
