@@ -371,7 +371,8 @@ class QuantumModule:
         if not self._data_reuploading:
             self._feature_map.apply(features=x_data)
 
-        for i in range(len(self.params_shape)):
+        _, shapes = self.params_shape
+        for i in range(len(shapes)):
             if self._data_reuploading:
                 self._feature_map.apply(features=x_data)
 
