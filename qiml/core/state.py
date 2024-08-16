@@ -27,6 +27,7 @@ from qiml.core.parameters import BatchStats
 
 from qiml.utils.mixed_precision import LossScale
 from qiml.utils.mixed_precision import set_amp_policy
+from qiml.utils.mixed_precision import DEFAULT_AMP_POLICY
 
 from qiml.qml.circ.ansatz import SimplifiedTwoDesign
 
@@ -536,8 +537,8 @@ class HybridModuleState(ModuleState):
     batch_stats: BatchStats = field(pytree_node=True)
     optimizer: GradientTransformation = field(pytree_node=False)
     opt_state: OptState = field(pytree_node=True)
-    amp_policy: jmp.Policy = field(pytree_node=False)
-    loss_scale: LossScale = field(pytree_node=True)
+    amp_policy: jmp.Policy = None
+    loss_scale: LossScale = None
 
     @staticmethod
     def _init_parameters(
@@ -588,8 +589,7 @@ class HybridModuleState(ModuleState):
     def create(
         cls,
         module: HybridModule,
-        optimizer: GradientTransformation,
-        amp_policy: jmp.Policy = None
+        optimizer: GradientTransformation
     ) -> "HybridModuleState":
         """
         Creates a new instance of HybridModuleState.
@@ -608,10 +608,6 @@ class HybridModuleState(ModuleState):
         HybridModuleState
             Initialized instance of HybridModuleState.
         """
-        # Set the mixed-precision policy and loss scalling
-        amp_policy, loss_scale = set_amp_policy(
-            amp_policy=amp_policy)
-
         # Initialize the parameters
         (
             params,
@@ -620,7 +616,7 @@ class HybridModuleState(ModuleState):
         ) = cls._init_parameters(
             module=module,
             random_seed=0,
-            amp_policy=amp_policy
+            amp_policy=DEFAULT_AMP_POLICY
         )
 
         # Initiate the parameters optimizers
@@ -636,8 +632,8 @@ class HybridModuleState(ModuleState):
             batch_stats=batch_stats,
             optimizer=optimizer,
             opt_state=opt_state,
-            amp_policy=amp_policy,
-            loss_scale=loss_scale
+            amp_policy=None,
+            loss_scale=None
         )
 
     def sample_parameters(self) -> "HybridModuleState":
@@ -658,7 +654,7 @@ class HybridModuleState(ModuleState):
         ) = self._init_parameters(
             module=self.module,
             random_seed=random_seed,
-            amp_policy=self.amp_policy
+            amp_policy=DEFAULT_AMP_POLICY
         )
 
         return self.replace(
@@ -684,41 +680,14 @@ class HybridModuleState(ModuleState):
         HybridModuleState
             Updated HybridModuleState instance with applied gradients.
         """
-        if self.loss_scale is not None:
-            grads = self.loss_scale.unscale(grads)
-            grads_finite = jmp.all_finite(grads)
-            loss_scale = self.loss_scale.adjust(grads_finite)
-
-            # If gradients are finite, apply the updates
-            def update_if_finite(_):
-                updates, new_opt_state = self.optimizer.update(
-                    grads, self.opt_state, self.params)
-                new_params = optax.apply_updates(self.params, updates)
-                return new_params, new_opt_state
-
-            # If gradients are not finite, skip applying the updates
-            def skip_update(_):
-                return self.params, self.opt_state
-
-            new_params, new_opt_state = jax.lax.cond(
-                grads_finite,
-                update_if_finite,
-                skip_update,
-                operand=None
-            )
-        else:
-            loss_scale = None
-
-            # If no loss scale is used, apply gradients directly
-            updates, new_opt_state = self.optimizer.update(
-                grads, self.opt_state, self.params)
-            new_params = optax.apply_updates(self.params, updates)
+        updates, new_opt_state = self.optimizer.update(
+            grads, self.opt_state, self.params)
+        new_params = optax.apply_updates(self.params, updates)
 
         return self.replace(
             step=self.step + 1,
             params=new_params,
-            opt_state=new_opt_state,
-            loss_scale=loss_scale
+            opt_state=new_opt_state
         )
 
     def shard(
