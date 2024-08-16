@@ -15,7 +15,6 @@ from qiml.core.parameters import ModuleParams
 
 from qiml.qml.circ.ansatz import VariationalForm
 from qiml.qml.circ.data_encoding import FeatureMap
-from qiml.qml.circ.data_encoding import AmplitudeEmbedding
 
 
 class QuantumDepthInfused(QuantumModule):
@@ -63,11 +62,6 @@ class QuantumDepthInfused(QuantumModule):
             data_reuploading=data_reuploading
         )
 
-        if isinstance(feature_map, AmplitudeEmbedding):
-            raise AttributeError(
-                "QuantumDepthInfused module cannot use AmplitudeEmbedding."
-            )
-
         if in_features % num_qubits != 0:
             raise ValueError(
                 f"Input shape {in_features} can't be divided on {num_qubits}."
@@ -96,7 +90,8 @@ class QuantumDepthInfused(QuantumModule):
         if not self._data_reuploading:
             self._feature_map.apply(features=x_data)
 
-        for i in range(len(self.params_shape)):
+        _, shapes = self.params_shape
+        for i in range(len(shapes)):
             if self._data_reuploading:
                 self._feature_map.apply(features=x_data)
 

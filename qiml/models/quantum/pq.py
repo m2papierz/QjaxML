@@ -16,7 +16,6 @@ from qiml.core.parameters import ModuleParams
 
 from qiml.qml.circ.ansatz import VariationalForm
 from qiml.qml.circ.data_encoding import FeatureMap
-from qiml.qml.circ.data_encoding import AmplitudeEmbedding
 
 
 class ParallelQuantum(QuantumModule):
@@ -27,7 +26,7 @@ class ParallelQuantum(QuantumModule):
     Parameters
     ----------
     num_qubits : int
-    Number of qubits in the quantum circuit.
+        Number of qubits in the quantum circuit.
     in_features : int
         The number of input features to the network.
     ansatz : Union[VariationalForm, List[VariationalForm]]
@@ -41,8 +40,6 @@ class ParallelQuantum(QuantumModule):
     measurement_op : Optional[Callable]
         The measurement operation to apply on the quantum circuit,
         by default qml.PauliZ.
-    num_measurements : Optional[int], optional
-        The number of measurements to perform, by default 1.
     data_reuploading : Optional[bool], optional
         Whether to use data reuploading in the circuit, by default False.
     """
@@ -65,11 +62,6 @@ class ParallelQuantum(QuantumModule):
             num_measurements=num_qubits,
             data_reuploading=data_reuploading
         )
-
-        if isinstance(feature_map, AmplitudeEmbedding):
-            raise AttributeError(
-                "ParallelQuantumNet module cannot use AmplitudeEmbedding."
-            )
 
         if in_features % num_qubits != 0:
             raise ValueError(
