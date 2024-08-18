@@ -100,7 +100,7 @@ class AnsatzGeneticSearch:
         # Create Fisher Information Matrix with QuantumModule using
         # operations from the provided tape
         fim = FisherInformationMatrix(
-            q_module=QuantumModule(
+            module=QuantumModule(
                 self._num_qubits,
                 ansatz=Ansatz(
                     self._num_qubits,
