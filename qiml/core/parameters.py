@@ -26,9 +26,18 @@ def list_like(cls):
             return getattr(self.params, _method)(*args, **kwargs)
         return method
 
+    # Overriding the __getitem__ method to handle list of indices
+    def __getitem__(self, index):
+        if isinstance(index, (list, tuple)):
+            return [self.params[i] for i in index]
+        return self.params[index]
+
+    # Assigning the custom __getitem__ method to the class
+    cls.__getitem__ = __getitem__
+
     for _method in [
-        '__getitem__', '__setitem__', '__delitem__', '__len__',
-        '__iter__', 'append', 'extend', 'insert', 'remove', 'index'
+        '__setitem__', '__delitem__', '__len__', '__iter__',
+        'append', 'extend', 'insert', 'remove', 'index'
     ]:
         setattr(cls, _method, make_method(_method))
 
