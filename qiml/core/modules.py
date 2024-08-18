@@ -4,6 +4,7 @@ hybrid models.
 """
 from collections.abc import Callable
 from dataclasses import dataclass
+from itertools import chain
 
 from typing import Union
 from typing import Any
@@ -506,6 +507,7 @@ class HybridModule:
     ):
         self.components = components
         self.batch_norm = self._batch_norm()
+        self.q_indices = self._q_indices()
 
         # Initiate forward pass boolean flags
         self._c_training = None
@@ -516,6 +518,11 @@ class HybridModule:
         """Returns the name of the model class."""
         return self.__class__.__name__
 
+    @property
+    def module_type(self):
+        """Returns the module type."""
+        return ModuleType.HYBRID
+
     def _batch_norm(self) -> List[bool]:
         """Returns list of batch_norm bools from classical components."""
         return [
@@ -523,6 +530,17 @@ class HybridModule:
             for c in self.components
             for _c in (c if isinstance(c, list) else [c])
             if isinstance(_c, ClassicalModule)
+        ]
+
+    def _q_indices(self) -> List[int]:
+        """Returns list of quantum component indices."""
+        return [
+            idx for idx, c in enumerate(
+                list(chain.from_iterable(
+                    c if isinstance(c, (list, tuple)) else [c]
+                    for c in self.components
+                ))
+            ) if isinstance(c, QuantumModule)
         ]
 
     def _forward_m(
@@ -580,7 +598,7 @@ class HybridModule:
         # Handle quantum module forward pass
         if module.module_type == ModuleType.QUANTUM:
             # Probabilities can only be returned in the last layer
-            if indices.c_idx + 1 < len(self.components):
+            if not indices.c_idx == self.q_indices[-1]:
                 q_return_probs = False
 
             # Run the forward pass
