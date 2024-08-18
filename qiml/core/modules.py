@@ -609,12 +609,13 @@ class HybridModule:
         c_updates: Updates
     ) -> Tuple[jax.Array, Updates, IndexTracker]:
         """
-        Forward pass for a single or a list of parallel components.
+        Forward pass for a single component composed of either single
+        module or a list of modules.
 
         Parameters
         ----------
         component : Union[ClassicalModule, QuantumModule, List]
-            The component(s) to perform the forward pass on.
+            The component to perform the forward pass on.
         indices : IndexTracker
             Tracks the indices for parameters and batch statistics.
         params : ModuleParams
