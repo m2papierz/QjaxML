@@ -2,22 +2,31 @@
 Module providing Fisher Information Matrix functionalities.
 """
 from functools import partial
+
 from typing import Tuple
 from typing import Optional
 from typing import List
 from typing import Dict
+from typing import Union
 
 import jax
 import jax.numpy as jnp
 from jaxlib.xla_extension import Device
-from jax.scipy.special import logsumexp
 
 import seaborn as sns
 import matplotlib.pyplot as plt
 
+from qiml.core.modules import ModuleType
+from qiml.core.modules import ClassicalModule
 from qiml.core.modules import QuantumModule
+from qiml.core.modules import HybridModule
+
 from qiml.core.state import QuantumModuleState as QState
+from qiml.core.state import HybridModuleState as HState
 from qiml.core.parameters import ModuleParams
+from qiml.core.parameters import BatchStats
+
+from qiml.utils.mixed_precision import DEFAULT_AMP_POLICY
 from qiml.utils.logging import Logger
 
 logger = Logger("fisher.py")
@@ -28,7 +37,7 @@ logger = Logger("fisher.py")
 class FisherInformationMatrix:
     """
     Class encapsulating computation of the Fisher Information Matrix (FIM)
-    for the quantum models.
+    for the fully quantum modules and quantum components in hybrid modules.
 
     Reference:
         Abbas et al., "The power of quantum neural networks."
@@ -36,24 +45,26 @@ class FisherInformationMatrix:
 
     Parameters
     ----------
-    q_module : QuantumModule
-        ...
+    module : Union[QuantumModule, HybridModule]
+        The module for which to comput Fisher Information Matrix.
     data : jax.Array
         The data on which to compute the Fisher Information Matrix.
+    jax_device : Optional[Device]
+        The device on which to run the computations.
     """
     def __init__(
         self,
-        q_module: QuantumModule,
+        module: Union[QuantumModule, HybridModule],
         data: jax.Array,
         jax_device: Optional[Device] = jax.devices("cuda")[0]
     ) -> None:
-        if not isinstance(q_module, QuantumModule):
+        if isinstance(module, ClassicalModule):
             raise AttributeError(
-                "Currently Fisher Information Matrix can only be "
-                "computed for quantum models."
+                "Fisher Information Matrix can only be  computed for "
+                "quantum modules and quantum components of hybrid modules."
             )
 
-        self._q_module = q_module
+        self._module = module
         self._device = jax_device
 
         # Put data to the target device
@@ -63,13 +74,13 @@ class FisherInformationMatrix:
         self._fim, self._stats = self._compute_fisher_matrix()
 
     @partial(jax.jit, static_argnums=0)
-    def _compute_proba_and_grads(
+    def _compute_q_proba_and_grads(
         self,
         x: jax.Array,
         params: ModuleParams
     ) -> Tuple[jax.Array]:
         """
-        Compute model output probabilities and their gradients.
+        Compute quantum module output probabilities and their gradients.
 
         Parameters
         ----------
@@ -86,14 +97,66 @@ class FisherInformationMatrix:
             Derivatives of probabilities with respect to model parameters.
         """
         # Compute model output probabilities
-        proba = self._q_module.forward_pass(
+        proba = self._module(
             params=params,  x=x, return_probs=True)
 
         # Compute derivatives of probabilities with respect
         # to model parameters
         proba_d = jax.jacfwd(
-            self._q_module, argnums=(0,)
+            self._module, argnums=(0,)
         )(params, x, True)
+
+        # Ravel gradients and concatenate into a single array
+        flat_grads, _ = jax.tree_util.tree_flatten(proba_d)
+        proba_d = jnp.concatenate([jnp.ravel(g) for g in flat_grads])
+
+        return proba, proba_d
+
+    @partial(jax.jit, static_argnums=0)
+    def _compute_h_proba_and_grads(
+        self,
+        x: jax.Array,
+        params: ModuleParams,
+        batch_stats: BatchStats
+    ) -> Tuple[jax.Array]:
+        """
+        Compute hybrid module output probabilities and their gradients.
+
+        Parameters
+        ----------
+        x : jax.Array
+            Input data.
+        params : ModuleParams
+            Hybrid model parameters.
+        batch_stats : BatchStats
+            Batch statistics for classical components.
+
+        Returns
+        -------
+        proba : jax.Array
+            Model output probabilities.
+        proba_d : jax.Array
+            Derivatives of probabilities with respect to model parameters.
+        """
+        # Compute model output probabilities
+        proba, _ = self._module(
+            params=params,
+            batch_stats=batch_stats,
+            x=x,
+            c_training=False,
+            q_return_probs=True
+        )
+
+        # Compute derivatives of probabilities with respect
+        # to model parameters
+        proba_d, _ = jax.jacfwd(
+            self._module, argnums=(0,)
+        )(params, batch_stats, x, False, True)
+
+        # Ravel gradients and concatenate into a single array
+        flat_grads, _ = jax.tree_util.tree_flatten(
+            proba_d[0][self._module.q_indices])
+        proba_d = jnp.concatenate([jnp.ravel(g) for g in flat_grads])
 
         return proba, proba_d
 
@@ -101,7 +164,8 @@ class FisherInformationMatrix:
     def _fisher_matrix(
         self,
         x: jax.Array,
-        params: ModuleParams
+        params: ModuleParams,
+        batch_stats: BatchStats
     ) -> jax.Array:
         """
         Compute the Fisher Information Matrix for a single data point.
@@ -111,15 +175,21 @@ class FisherInformationMatrix:
         x : jax.Array
             Input data.
         params : ModuleParams
-            Quantum model parameters.
+            Module parameters.
+        batch_stats : BatchStats
+            Batch statistics for classical components in hybrid module.
 
         Returns
         -------
         jax.Array
             The Fisher Information Matrix.
         """
-        proba, proba_d = self._compute_proba_and_grads(
-            x=x, params=params)
+        if self._module.module_type == ModuleType.QUANTUM:
+            proba, proba_d = self._compute_q_proba_and_grads(
+                x=x, params=params)
+        else:
+            proba, proba_d = self._compute_h_proba_and_grads(
+                x=x, params=params, batch_stats=batch_stats)
 
         # Exclude zero values and calculate 1 / proba
         non_zeros_proba = jnp.where(
@@ -128,56 +198,12 @@ class FisherInformationMatrix:
             proba > 0, jnp.ones_like(proba), jnp.zeros_like(proba))
         one_over_proba = one_over_proba / non_zeros_proba
 
-        # Ravel gradients and concatenate into a single array
-        flat_grads, _ = jax.tree_util.tree_flatten(proba_d)
-        proba_d = jnp.concatenate([jnp.ravel(g) for g in flat_grads])
-
         # Cast, reshape, and transpose matrix to get (n_params, n_params) array
         proba_d = jnp.asarray(proba_d, dtype=proba.dtype)
         proba_d = jnp.reshape(proba_d, shape=(len(proba), -1))
 
         # Compute the fisher matrix
         return (proba_d.T * one_over_proba) @ proba_d
-
-    def _effective_dimension(
-        self,
-        matrix: jax.Array,
-        dataset_size: Optional[int] = None
-    ) -> jax.Array:
-        """
-        Compute the effective dimension of the model.
-
-        Reference:
-            Abbas et al., "The power of quantum neural networks."
-            <https://arxiv.org/pdf/2011.00027.pdf>
-
-        Returns
-        -------
-        float
-            The effective dimension of the model.
-        """
-        if dataset_size is None:
-            dataset_size = jnp.array(self._data.shape[0])
-        norm_matrix = len(matrix) * matrix / jnp.trace(matrix)
-
-        # Matrix of which determinant will be calculated incorporating FIM
-        fim_mod = norm_matrix * dataset_size / (
-            2 * jnp.pi * jnp.log(dataset_size))
-        one_plus_fmod = jnp.eye(len(norm_matrix)) + fim_mod
-
-        # Take logarithm of the determinant
-        det_log = jnp.linalg.slogdet(one_plus_fmod)[1] / 2
-
-        # Compute effective dimension
-        numerator = logsumexp(det_log, axis=None) - jnp.log(len(norm_matrix))
-        denominator = jnp.log(dataset_size / (
-            2 * jnp.pi * jnp.log(dataset_size)))
-
-        effective_dims = jnp.squeeze(2 * numerator / denominator)
-        effective_dims = effective_dims / jnp.sum(jnp.array([jnp.prod(
-            jnp.array(shape)) for shape in self._q_module.params_shape]))
-
-        return effective_dims
 
     @partial(jax.jit, static_argnums=0)
     def _norm_fisher(
@@ -288,18 +314,29 @@ class FisherInformationMatrix:
         Returns
         -------
         parameters : List[ModuleParams]
-            A list of `ModuleParams` objects containing the initialized
-            parameters for each data point in `self._data`.
+            A lists of `ModuleParams` objects and `BatchStats` objects
+            containing the initialized parameters and batch statistics
+            for each data point in `self._data`.
         """
         random_seed = 0
 
         parameters = []
+        batch_statistics = []
         for _ in range(self._data.shape[0]):
-            q_params, random_seed = QState.init_parameters(
-                module=self._q_module, random_seed=random_seed)
-            parameters.append(q_params)
+            if self._module.module_type == ModuleType.QUANTUM:
+                params, random_seed = QState.init_parameters(
+                    module=self._module, random_seed=random_seed)
+                batch_statistics.append(BatchStats(params=None))
+            else:
+                params, batch_stats, random_seed = HState.init_parameters(
+                    module=self._module,
+                    random_seed=random_seed,
+                    amp_policy=DEFAULT_AMP_POLICY
+                )
+                batch_statistics.append(batch_stats)
+            parameters.append(params)
 
-        return parameters
+        return parameters, batch_statistics
 
     def _compute_fisher_matrix(self) -> jax.Array:
         """
@@ -311,13 +348,14 @@ class FisherInformationMatrix:
             The averaged Fisher Information Matrix.
         """
         # Initiate the parameters and put them to the target device
-        params = self._init_parameters()
-        q_params = jax.device_put(params, self._device)
+        params, batch_stats = self._init_parameters()
+        params = jax.device_put(params, self._device)
+        batch_stats = jax.device_put(batch_stats, self._device)
 
         # Compute FIM matrices for each parameters and data sets
         matrices = jnp.array([
-            self._fisher_matrix(x, p)
-            for x, p in zip(self._data, q_params)
+            self._fisher_matrix(x, p, bs)
+            for x, p, bs in zip(self._data, params, batch_stats)
         ])
 
         # Compute mean statistics of the matrices
@@ -351,10 +389,6 @@ class FisherInformationMatrix:
     def get_stats(self):
         """Return the statistics of the FIM."""
         return self._stats
-
-    def get_effective_dimension(self):
-        """Returns the effective dimension of the Fisher Information Matrix."""
-        return self._effective_dimension(self._fim)
 
     def plot_matrix(self) -> None:
         """

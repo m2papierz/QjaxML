@@ -3,6 +3,8 @@ Module providing classes representing classical, quantum and
 hybrid models.
 """
 from collections.abc import Callable
+from dataclasses import dataclass
+from itertools import chain
 
 from typing import Union
 from typing import Any
@@ -30,6 +32,13 @@ from qiml.utils.logging import Logger
 logger = Logger("modules.py")
 
 # pylint: disable=W0221
+
+
+@dataclass
+class IndexTracker:
+    """Helper class for tracking HybridModule components indices."""
+    c_idx: int = 0
+    bs_idx: int = 0
 
 
 @register_pytree_node_class
@@ -152,7 +161,7 @@ class ClassicalModule:
         Tuple[jax.Array, Union[dict[str, Any], None]]
             The output of the model and optionally updated batch statistics.
         """
-        updates = None
+        updates = {'batch_stats': None}
 
         if self.batch_norm:
             if training:
@@ -477,82 +486,208 @@ class QuantumModule:
 
 class HybridModule:
     """
-    Represents a hybrid model composed of both quantum and
-    classical components.
+    Represents a hybrid model composed of both quantum and classical
+    components. The components can be organised and applied in either
+    sequential or parallel manner based on the structure of the
+    components list provided to the module.
 
     Attributes
     ----------
-    components : ModuleComponents
+    components : List[Union[QuantumModule, ClassicalModule, List]]
         List of components in the hybrid model, which can be
-        either quantum or classical models.
+        either quantum or classical models, organized as follows:
+        - [c_m, q_m, c_m] -> sequential execution of modules
+        - [[c_m, q_m]] -> parallel execution of modules
+        - [[c_m1, q_m1], c_m2] -> parallel followed by sequential execution
+        - [c_m1, [c_m2, q_m1]] -> sequential followed by parallel execution
     """
     def __init__(
         self,
-        components: list[Union[QuantumModule, ClassicalModule]]
+        components: List[Union[QuantumModule, ClassicalModule, List]]
     ):
-        self.batch_norm = None
-        self.components = self._validate_components(
-            components=components)
+        self.components = components
+        self.batch_norm = self._batch_norm()
+        self.q_indices = self._q_indices()
+
+        # Initiate forward pass boolean flags
+        self._c_training = None
+        self._q_return_probs = None
 
     @property
     def name(self):
         """Returns the name of the model class."""
         return self.__class__.__name__
 
-    def _validate_components(
+    @property
+    def module_type(self):
+        """Returns the module type."""
+        return ModuleType.HYBRID
+
+    def _batch_norm(self) -> List[bool]:
+        """Returns list of batch_norm bools from classical components."""
+        return [
+            getattr(_c, "batch_norm", False)
+            for c in self.components
+            for _c in (c if isinstance(c, list) else [c])
+            if isinstance(_c, ClassicalModule)
+        ]
+
+    def _q_indices(self) -> List[int]:
+        """Returns list of quantum component indices."""
+        return [
+            idx for idx, c in enumerate(
+                list(chain.from_iterable(
+                    c if isinstance(c, (list, tuple)) else [c]
+                    for c in self.components
+                ))
+            ) if isinstance(c, QuantumModule)
+        ]
+
+    def _forward_m(
         self,
-        components: List[Union[QuantumModule, ClassicalModule]]
-    ) -> List[Union[QuantumModule, ClassicalModule]]:
+        module: Union[ClassicalModule, QuantumModule],
+        indices: IndexTracker,
+        params: ModuleParams,
+        batch_stats: BatchStats,
+        x: jax.Array,
+        c_updates: Updates
+    ) -> Tuple[jax.Array, Updates, IndexTracker]:
         """
-        Validates the components of the hybrid model to ensure there
-        is at least one QuantumModule and one ClassicalModule.
+        Forward pass for a single module, either classical or quantum.
 
         Parameters
         ----------
-        components : List[Union[QuantumModule, ClassicalModule]]
-            List of components in the hybrid model.
+        module : Union[ClassicalModule, QuantumModule]
+            The module to perform the forward pass on.
+        indices : IndexTracker
+            Tracks the indices for parameters and batch statistics.
+        params : ModuleParams
+            Parameters for the module.
+        batch_stats : BatchStats
+            Batch statistics for the module.
+        x : jax.Array
+            Input data.
+        c_updates : Updates
+            Updates to batch statistics for classical modules.
 
         Returns
         -------
-        List[Union[QuantumModule, ClassicalModule]]
-            The validated list of components.
-
-        Raises
-        ------
-        ValueError
-            If the components do not include at least one
-            QuantumModel and one ClassicalModule.
+        Tuple[jax.Array, Updates, IndexTracker]
+            Output of the module, updates for the classical
+            components, and updated index tracker.
         """
-        has_classical = False
-        has_quantum = False
+        q_return_probs = self._q_return_probs
 
-        for component in components:
-            if isinstance(component, QuantumModule):
-                has_quantum = True
-            elif isinstance(component, ClassicalModule):
-                has_classical = True
-                self.batch_norm = component.batch_norm
+        # Handle classical module forward pass
+        if module.module_type == ModuleType.CLASSICAL:
+            # Run the forward pass
+            output, updates = module(
+                x=x,
+                params=params[indices.c_idx],
+                batch_stats=batch_stats[indices.bs_idx],
+                training=self._c_training
+            )
 
-            if has_quantum and has_classical:
-                break
+            # Store the updates per each classical model
+            if self._c_training:
+                c_updates.append(updates["batch_stats"])
 
-        if not has_quantum:
-            raise ValueError(
-                "At least one QuantumModel component is neccessary.")
+            # Increment batch statistics index
+            indices.bs_idx += 1
 
-        if not has_classical:
-            raise ValueError(
-                "At least one ClassicalModule component is neccessary.")
+        # Handle quantum module forward pass
+        if module.module_type == ModuleType.QUANTUM:
+            # Probabilities can only be returned in the last layer
+            if not indices.c_idx == self.q_indices[-1]:
+                q_return_probs = False
 
-        return components
+            # Run the forward pass
+            output = module(
+                x=x,
+                params=params[indices.c_idx],
+                return_probs=q_return_probs
+            )
+
+            # Transpose probabilities
+            if q_return_probs:
+                output = jnp.transpose(output)
+
+        # Increment component index
+        indices.c_idx += 1
+
+        return output, c_updates, indices
+
+    def _forward_c(
+        self,
+        component: Union[ClassicalModule, QuantumModule, List],
+        indices: IndexTracker,
+        params: ModuleParams,
+        batch_stats: BatchStats,
+        x: jax.Array,
+        c_updates: Updates
+    ) -> Tuple[jax.Array, Updates, IndexTracker]:
+        """
+        Forward pass for a single component composed of either single
+        module or a list of modules.
+
+        Parameters
+        ----------
+        component : Union[ClassicalModule, QuantumModule, List]
+            The component to perform the forward pass on.
+        indices : IndexTracker
+            Tracks the indices for parameters and batch statistics.
+        params : ModuleParams
+            Parameters for the components.
+        batch_stats : BatchStats
+            Batch statistics for the components.
+        x : jax.Array
+            Input data.
+        c_updates : Updates
+            Updates to batch statistics for classical modules.
+
+        Returns
+        -------
+        Tuple[jax.Array, Updates, IndexTracker]
+            Output of the component, updates for the classical
+            components, and updated index tracker.
+        """
+        # Handle parallel modules recursively
+        if isinstance(component, list):
+            parallel_outputs = []
+
+            # Run each parallel component
+            for parallel_c in component:
+                output, c_updates, indices = self._forward_c(
+                    component=parallel_c,
+                    indices=indices,
+                    params=params,
+                    batch_stats=batch_stats,
+                    c_updates=c_updates,
+                    x=x
+                )
+                parallel_outputs.append(output)
+
+            # Linear combination of parallel outputs
+            combined_output = jnp.sum(
+                jnp.array(parallel_outputs), axis=0)
+
+            return combined_output, c_updates, indices
+
+        # Handle single module forward pass
+        return self._forward_m(
+            module=component,
+            indices=indices,
+            params=params,
+            batch_stats=batch_stats,
+            c_updates=c_updates,
+            x=x
+        )
 
     def forward_pass(
         self,
         params: ModuleParams,
         batch_stats: BatchStats,
-        x: jax.Array,
-        c_training: bool = False,
-        q_return_probs: bool = False
+        x: jax.Array
     ) -> Tuple[jax.Array, Updates]:
         """
         Performs a forward pass through the hybrid model.
@@ -565,12 +700,6 @@ class HybridModule:
             Batch normalization statistics for the classical component.
         x : jax.Array
             Input data to the hybrid model.
-        c_training : bool, optional
-            Whether the classical components are in training
-            mode, by default False.
-        q_return_probs : bool, optional
-            Whether the quantum components should return
-            probabilities, by default False.
 
         Returns
         -------
@@ -580,38 +709,18 @@ class HybridModule:
         """
         output = x
         c_updates = []
+        indices = IndexTracker()
 
-        for idx, m in enumerate(self.components):
-            # Run the forward pass for the classical model
-            if m.module_type == ModuleType.CLASSICAL:
-                # Run the forward pass
-                output, updates = m(
-                    x=output,
-                    params=params[idx],
-                    batch_stats=batch_stats[idx],
-                    training=c_training)
-
-                # Store the updates per each classical model
-                if c_training:
-                    c_updates.append(updates["batch_stats"])
-
-            # Run the forward pass for the quantum model
-            else:
-                # Probabilities can only be returned in the last layer
-                if idx + 1 < len(self.components):
-                    q_return_probs = False
-
-                # Run the forward pass
-                output = m(
-                    x=output,
-                    params=params[idx],
-                    return_probs=q_return_probs
-                )
-
-                # Transpose output of the quantum model when
-                # probabilities are returned
-                if q_return_probs:
-                    output = jnp.transpose(output)
+        # Run forward pass through all module components
+        for component in self.components:
+            output, c_updates, indices = self._forward_c(
+                component=component,
+                indices=indices,
+                params=params,
+                batch_stats=batch_stats,
+                c_updates=c_updates,
+                x=output
+            )
 
         return output, Updates(params=c_updates)
 
@@ -620,18 +729,40 @@ class HybridModule:
         params: ModuleParams,
         batch_stats: BatchStats,
         x: jax.Array,
-        c_training: bool = False,
-        q_return_probs: bool = False
+        c_training: Optional[bool] = False,
+        q_return_probs: Optional[bool] = False
     ):
         """
-        Execute a forward pass through the model.
+        Execute a forward pass through the module.
+
+        Parameters
+        ----------
+        params : ModuleParams
+            Parameters for the module components.
+        batch_stats : BatchStats
+            Batch normalization statistics for the classical component.
+        x : jax.Array
+            Input data to the hybrid model.
+        c_training : Optional[bool]
+            Whether the classical components are in training
+            mode, by default False.
+        q_return_probs : Optional[bool]
+            Whether the quantum components should return
+            probabilities, by default False.
+
+        Returns
+        -------
+        Tuple[jax.Array, Updates]
+            Output of the hybrid model and updates for the
+            classical components.
         """
+        self._c_training = c_training
+        self._q_return_probs = q_return_probs
+
         return self.forward_pass(
             params=params,
             batch_stats=batch_stats,
-            x=x,
-            c_training=c_training,
-            q_return_probs=q_return_probs
+            x=x
         )
 
 
