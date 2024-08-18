@@ -541,7 +541,55 @@ class HybridModuleState(ModuleState):
     loss_scale: LossScale = None
 
     @staticmethod
+    def _init_c_params(
+        module: Union[ClassicalModule, QuantumModule],
+        params: ModuleParams,
+        batch_stats: BatchStats,
+        random_seed: int,
+        amp_policy: jmp.Policy
+    ) -> tuple[ModuleParams, BatchStats, int]:
+        """
+        Initializes single hybrid module component parameters.
+
+        Parameters:
+        -----------
+        module : HybridModule
+            Module containing the quantum model.
+        params : ModuleParams
+            List of hybrid module parameters.
+        batch_stats : BatchStats
+            List of hybrid module batch statistics.
+        random_seed : int
+            Random seed for reproducibility.
+        amp_policy : jmp.Policy
+            Automatic mixed-precision training policy.
+
+        Returns:
+        --------
+        tuple[ModuleParams, BatchStats, int]
+            Initialized parameters for all model components.
+        """
+        # Initiate classical module parameters
+        if isinstance(module, ClassicalModule):
+            c_params, stats = ClassicalModuleState.init_parameters(
+                module=module, random_seed=random_seed, amp_policy=amp_policy
+            )
+            params.append(c_params)
+            batch_stats.append(stats)
+            random_seed += 1
+
+        # Initiate qantum module parameters
+        if isinstance(module, QuantumModule):
+            q_params, _ = QuantumModuleState.init_parameters(
+                module=module, random_seed=random_seed)
+            params.append(q_params)
+            random_seed += 1
+
+        return params, batch_stats, random_seed
+
+    @classmethod
     def _init_parameters(
+        cls,
         module: HybridModule,
         random_seed: int,
         amp_policy: jmp.Policy
@@ -567,21 +615,24 @@ class HybridModuleState(ModuleState):
         params = ModuleParams()
         batch_stats = BatchStats()
 
-        # Iterate over module components and init parameters
-        for m in module.components:
-            if isinstance(m, ClassicalModule):
-                c_params, stats = ClassicalModuleState.init_parameters(
-                    module=m, random_seed=random_seed, amp_policy=amp_policy
-                )
-                params.append(c_params)
-                batch_stats.append(stats)
-                random_seed += 1
+        # Encapsulate component initialization code
+        def initialize_component(component):
+            nonlocal params, batch_stats, random_seed
+            params, batch_stats, random_seed = cls._init_c_params(
+                module=component,
+                params=params,
+                batch_stats=batch_stats,
+                random_seed=random_seed,
+                amp_policy=amp_policy
+            )
 
-            if isinstance(m, QuantumModule):
-                q_params, _ = QuantumModuleState.init_parameters(
-                    module=m, random_seed=random_seed)
-                params.append(q_params)
-                random_seed += 1
+        # Iterate over module components and init parameters
+        for component in module.components:
+            if isinstance(component, list):
+                for sub_component in component:
+                    initialize_component(sub_component)
+            else:
+                initialize_component(component)
 
         return params, batch_stats, random_seed
 
