@@ -588,7 +588,7 @@ class HybridModuleState(ModuleState):
         return params, batch_stats, random_seed
 
     @classmethod
-    def _init_parameters(
+    def init_parameters(
         cls,
         module: HybridModule,
         random_seed: int,
@@ -664,7 +664,7 @@ class HybridModuleState(ModuleState):
             params,
             batch_stats,
             random_seed
-        ) = cls._init_parameters(
+        ) = cls.init_parameters(
             module=module,
             random_seed=0,
             amp_policy=DEFAULT_AMP_POLICY
@@ -702,7 +702,7 @@ class HybridModuleState(ModuleState):
             new_params,
             batch_stats,
             random_seed
-        ) = self._init_parameters(
+        ) = self.init_parameters(
             module=self.module,
             random_seed=random_seed,
             amp_policy=DEFAULT_AMP_POLICY
