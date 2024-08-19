@@ -349,10 +349,10 @@ class TwoLocal(VariationalForm):
 
     >>> params = np.random.randn(two_local.num_params)
     >>> print(qml.draw(two_local.apply)(params))
-    0: ──RY(-1.39)─╭●───────╭Z──||──RY(-0.78)─┤
-    1: ──RY(-0.43)─╰Z─╭●────│───||──RY(0.70)──┤
-    2: ──RY(-1.07)────╰Z─╭●─│───||──RY(0.25)──┤
-    3: ──RY(1.27)────────╰Z─╰●──||──RY(-0.70)─┤
+    0: ──RY(-0.09)──RX(1.03)──╭●───────╭Z──||──RY(0.43)───RX(0.86)──┤
+    1: ──RY(-2.57)──RX(0.32)──╰Z─╭●────│───||──RY(-0.88)──RX(1.22)──┤
+    2: ──RY(-0.46)──RX(0.68)─────╰Z─╭●─│───||──RY(-1.95)──RX(-0.50)─┤
+    3: ──RY(-0.13)──RX(-0.12)───────╰Z─╰●──||──RY(-0.88)──RX(-1.12)─┤
     """
     def __init__(
             self,
@@ -374,6 +374,9 @@ class TwoLocal(VariationalForm):
             c_gate=controlled_gate,
             entanglement=entanglement
         )
+
+        if not isinstance(rotation_blocks, list):
+            rotation_blocks = [rotation_blocks]
 
         self._rotation_blocks = [
             self._get_rotation_gate(block_gate)
@@ -606,7 +609,7 @@ class TreeTensor(VariationalForm):
         Calculate the total number of parameters required for
         the TreeTensor ansatz.
         """
-        return (2 * self._n_qubits - 1) * self._layers
+        return (2 * self._n_qubits - 1) * self._reps
 
     def _variational_func(
             self,
