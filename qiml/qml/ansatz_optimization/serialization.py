@@ -141,7 +141,7 @@ def save_tapes(
     # Serialize tape(s)
     s_tapes = [serialize_tape(t) for t in tapes]
 
-    file_path = path / 'ags.json'
+    file_path = path / 'ags_best_tapes.json'
     try:
         with open(file_path, 'w', encoding="utf-8") as f:
             json.dump(s_tapes, f)
@@ -181,7 +181,7 @@ def load_tapes(
         return 0
 
     # Load the tapes
-    file_path = path / "ags.json"
+    file_path = path / "ags_best_tapes.json"
     with open(file_path, 'r', encoding="utf-8") as f:
         s_tapes = json.load(f)
 
