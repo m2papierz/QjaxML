@@ -143,7 +143,8 @@ class OperationsTape:
         rands_cgate = np.random.rand(len(self.op_tape))
 
         # Randomly mutate
-        for i, (op, _) in enumerate(self.op_tape):
+        new_op_tape = self.op_tape
+        for i, (op, _) in enumerate(new_op_tape):
             if rands_mutation[i] < self.mutation_rate:
                 if rands_cgate[i] < 0.5:
                     if issubclass(op, ControlledOp):
@@ -152,11 +153,9 @@ class OperationsTape:
                             continue
                         self.num_r_gates += 1
                         self.num_c_gates -= 1
-                        if op == C_GATES[0]:
-                            self.num_params += 1
 
                     # Replace the current gate with the new random r-gate
-                    self.op_tape[i] = self._random_r_gate()
+                    new_op_tape[i] = self._random_r_gate()
                 else:
                     new_c_gate = self._random_c_gate()
 
@@ -167,17 +166,15 @@ class OperationsTape:
                         self.num_r_gates -= 1
                         self.num_c_gates += 1
 
-                        if new_c_gate[0] == C_GATES[0]:
-                            self.num_params -= 1
-                    else:
-                        if op == C_GATES[0] and new_c_gate[0] != C_GATES[0]:
-                            self.num_params += 1
-
                     # Replace the current gate with the new random c-gate
-                    self.op_tape[i] = new_c_gate
+                    new_op_tape[i] = new_c_gate
 
         # Return mutated tape
-        return self
+        return self.from_op_list(
+            num_qubits=self.num_qubits,
+            mutation_rate=self.mutation_rate,
+            op_tape=new_op_tape
+        )
 
     @classmethod
     def from_op_list(
