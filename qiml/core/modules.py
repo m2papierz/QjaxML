@@ -64,7 +64,8 @@ class ModuleType:
         """
         return [], {
             'CLASSICAL': self.CLASSICAL,
-            'QUANTUM': self.QUANTUM
+            'QUANTUM': self.QUANTUM,
+            'HYBRID': self.HYBRID
         }
 
     @classmethod
@@ -130,10 +131,11 @@ class ClassicalModule:
         """
         if isinstance(input_shape, int):
             return (1, input_shape)
-        elif not input_shape[0] == 1:
+
+        if not input_shape[0] == 1:
             return (1, *input_shape)
-        else:
-            return input_shape
+
+        return input_shape
 
     def forward_pass(
         self,
