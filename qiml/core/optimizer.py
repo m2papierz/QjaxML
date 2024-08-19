@@ -672,7 +672,7 @@ class _HybridOptimizer(OptimizerBase):
             grads=mean_grads)
 
         # If using batch normalization, update the batch statistics
-        if self.module.batch_norm:
+        if any(self.module.batch_norm):
             mean_updates = jax.tree.map(
                 lambda x: jnp.mean(x, axis=0), outputs["updates"])
             module_state = module_state.replace(

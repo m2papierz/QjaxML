@@ -23,6 +23,7 @@ from qiml.qml.circ.data_encoding import AngleEmbedding
 from qiml.models.classical.mlp import FullyConnected
 
 # pylint: disable=W0621
+# pylint: disable=E1101
 
 
 @pytest.fixture
