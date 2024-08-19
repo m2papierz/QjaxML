@@ -243,7 +243,6 @@ def load_state(
         model_state = HybridModuleState(
             module=state.module,
             optimizer=optimizer,
-            amp_policy=get_policy(non_pytree["amp_policy"]),
             **d_state
         )
 
