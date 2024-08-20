@@ -37,7 +37,7 @@ def temp_dir():
 def h_state():
     """Create a mock HybridModuleState."""
     mlp = FullyConnected(3, 3, 8, 2, batch_norm=True)
-    c_m = ClassicalModule((10, 3), mlp, True)
+    c_m = ClassicalModule((10, 3), mlp)
     q_m = QuantumModule(3, TwoLocal(3), AngleEmbedding(3))
 
     return HybridModuleState.create(
