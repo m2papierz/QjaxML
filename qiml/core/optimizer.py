@@ -686,8 +686,7 @@ class _HybridOptimizer(OptimizerBase):
 
 class ParametersOptimizer:
     """
-    Factory class for selecting the appropriate optimizer based
-    on the model type.
+    Main parameters optimizer class for all QIML modules.
 
     Parameters
     ----------
