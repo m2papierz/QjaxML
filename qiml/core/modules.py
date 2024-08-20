@@ -272,7 +272,15 @@ class QuantumModule:
                     f"layers is defined by the number of ansatz in the list. "
                     f"Setting num_layers parameter to: {len(ansatz)}."
                 )
-                num_layers = len(ansatz)
+
+            if not all(isinstance(a, VariationalForm) for a in ansatz):
+                raise TypeError(
+                    "Ansatz must be an instance of class"
+                    "qiml.qml.ansatz.VariationalForm."
+                )
+
+            num_layers = len(ansatz)
+
             if any(isinstance(a, SimplifiedTwoDesign) for a in ansatz):
                 logger.warning(
                     "For SimplifiedTwoDesign the number of layers needs to "
@@ -282,7 +290,13 @@ class QuantumModule:
                     "instance in the list."
                 )
                 ansatz = ansatz[0]
+                num_layers = 1
         else:
+            if not isinstance(ansatz, VariationalForm):
+                raise TypeError(
+                    "Ansatz must be an instance of class"
+                    "qiml.qml.ansatz.VariationalForm."
+                )
             ansatz = [ansatz]
 
         self._num_qubits = num_qubits
@@ -345,7 +359,7 @@ class QuantumModule:
             The shape of the model parameters for all module ansatz.
         """
         if isinstance(self._ansatz[0], SimplifiedTwoDesign):
-            return [self._ansatz.num_params]
+            return [self._ansatz[0].num_params]
 
         def _ansatz_params_shape(ansatz):
             """Return tuple shape of ansatz parameters"""
