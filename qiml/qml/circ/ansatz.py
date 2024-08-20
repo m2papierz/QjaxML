@@ -925,7 +925,7 @@ class SimplifiedTwoDesign(VariationalForm):
     ...     two_design.apply(params)
     ...     return qml.expval(qml.PauliZ(0))
 
-    >>> params = [np.random.randn(shape) for shape in two_design.num_params]
+    >>> params = [np.random.randn(*shape) for shape in two_design.num_params]
     >>> print(qml.draw(circ, expansion_strategy='device')(params))
     0: ──RY(0.19)──╭●──RY(0.37)────────────────╭●──RY(0.56)────────────────┤  <Z>
     1: ──RY(1.07)──╰Z──RY(-1.18)─╭●──RY(-1.30)─╰Z──RY(0.10)──╭●──RY(-0.55)─┤
