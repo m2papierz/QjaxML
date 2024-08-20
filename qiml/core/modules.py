@@ -85,21 +85,24 @@ class ClassicalModule:
     ----------
     module : flax.linen.Module
         The Flax module representing the neural network.
-    batch_norm : bool
-        Indicates whether batch normalization is used.
     params_shape : Tuple
         Shape of the model parameters.
     """
     def __init__(
         self,
         input_shape: Union[int, Tuple[int]],
-        flax_module: flax.linen.Module,
-        batch_norm: bool
+        flax_module: flax.linen.Module
     ) -> None:
         self.module = flax_module
-        self.batch_norm = batch_norm
         self.params_shape = self._set_params_shape(
             input_shape=input_shape)
+
+        if "batch_norm" not in flax_module.__dict__.keys():
+            raise AttributeError(
+                "Flax module needs to have batch_norm filed to be "
+                "used in ClassicalModule."
+            )
+        self.batch_norm = flax_module.batch_norm
 
     @property
     def name(self):
@@ -510,6 +513,7 @@ class HybridModule:
         self.components = components
         self.batch_norm = self._batch_norm()
         self.q_indices = self._q_indices()
+        self.num_components = self._num_components()
 
         # Initiate forward pass boolean flags
         self._c_training = None
@@ -544,6 +548,16 @@ class HybridModule:
                 ))
             ) if isinstance(c, QuantumModule)
         ]
+
+    def _num_components(self) -> int:
+        return len([
+            idx for idx, c in enumerate(
+                list(chain.from_iterable(
+                    c if isinstance(c, (list, tuple)) else [c]
+                    for c in self.components
+                ))
+            )
+        ])
 
     def _forward_m(
         self,
@@ -600,7 +614,7 @@ class HybridModule:
         # Handle quantum module forward pass
         if module.module_type == ModuleType.QUANTUM:
             # Probabilities can only be returned in the last layer
-            if not indices.c_idx == self.q_indices[-1]:
+            if not indices.c_idx + 1 == self.num_components:
                 q_return_probs = False
 
             # Run the forward pass
