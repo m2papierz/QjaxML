@@ -320,11 +320,11 @@ class TwoLocal(VariationalForm):
     ----------
     n_qubits : int
         Number of qubits in the quantum circuit.
-    rotation_blocks : list of str, optional
-        List of rotation gate types, defaults to ['RY'] if not provided.
+    rotation_blocks : Optional[Union[str, List[str]]]
+        List of rotation gate types, defaults to 'RY'.
     controlled_gate : Optional[str]
         Type of controlled gate to use, defaults to 'CNOT'.
-    entanglement : Optional[Union[str, list[list[int]]]]
+    entanglement : Optional[Union[str, List[List[int]]]]
         Entanglement pattern. Can be a string (e.g., 'linear', 'circular')
         or a list of lists of integers, defaults to 'linear'.
     skip_last_rotations : Optional[bool]
@@ -357,8 +357,8 @@ class TwoLocal(VariationalForm):
     def __init__(
             self,
             n_qubits: int,
-            rotation_blocks: list[str] = None,
-            entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
+            rotation_blocks: Optional[Union[str, List[str]]] = 'RY',
+            entanglement: Optional[Union[str, List[List[int]]]] = 'linear',
             controlled_gate: Optional[str] = 'CNOT',
             skip_last_rotations: Optional[bool] = False,
             reps: Optional[int] = 1
