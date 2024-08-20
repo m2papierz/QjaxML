@@ -320,11 +320,11 @@ class TwoLocal(VariationalForm):
     ----------
     n_qubits : int
         Number of qubits in the quantum circuit.
-    rotation_blocks : list of str, optional
-        List of rotation gate types, defaults to ['RY'] if not provided.
+    rotation_blocks : Optional[Union[str, List[str]]]
+        List of rotation gate types, defaults to 'RY'.
     controlled_gate : Optional[str]
         Type of controlled gate to use, defaults to 'CNOT'.
-    entanglement : Optional[Union[str, list[list[int]]]]
+    entanglement : Optional[Union[str, List[List[int]]]]
         Entanglement pattern. Can be a string (e.g., 'linear', 'circular')
         or a list of lists of integers, defaults to 'linear'.
     skip_last_rotations : Optional[bool]
@@ -349,16 +349,16 @@ class TwoLocal(VariationalForm):
 
     >>> params = np.random.randn(two_local.num_params)
     >>> print(qml.draw(two_local.apply)(params))
-    0: ──RY(-1.39)─╭●───────╭Z──||──RY(-0.78)─┤
-    1: ──RY(-0.43)─╰Z─╭●────│───||──RY(0.70)──┤
-    2: ──RY(-1.07)────╰Z─╭●─│───||──RY(0.25)──┤
-    3: ──RY(1.27)────────╰Z─╰●──||──RY(-0.70)─┤
+    0: ──RY(-0.09)──RX(1.03)──╭●───────╭Z──||──RY(0.43)───RX(0.86)──┤
+    1: ──RY(-2.57)──RX(0.32)──╰Z─╭●────│───||──RY(-0.88)──RX(1.22)──┤
+    2: ──RY(-0.46)──RX(0.68)─────╰Z─╭●─│───||──RY(-1.95)──RX(-0.50)─┤
+    3: ──RY(-0.13)──RX(-0.12)───────╰Z─╰●──||──RY(-0.88)──RX(-1.12)─┤
     """
     def __init__(
             self,
             n_qubits: int,
-            rotation_blocks: list[str] = None,
-            entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
+            rotation_blocks: Optional[Union[str, List[str]]] = 'RY',
+            entanglement: Optional[Union[str, List[List[int]]]] = 'linear',
             controlled_gate: Optional[str] = 'CNOT',
             skip_last_rotations: Optional[bool] = False,
             reps: Optional[int] = 1
@@ -374,6 +374,9 @@ class TwoLocal(VariationalForm):
             c_gate=controlled_gate,
             entanglement=entanglement
         )
+
+        if not isinstance(rotation_blocks, list):
+            rotation_blocks = [rotation_blocks]
 
         self._rotation_blocks = [
             self._get_rotation_gate(block_gate)
@@ -606,7 +609,7 @@ class TreeTensor(VariationalForm):
         Calculate the total number of parameters required for
         the TreeTensor ansatz.
         """
-        return (2 * self._n_qubits - 1) * self._layers
+        return (2 * self._n_qubits - 1) * self._reps
 
     def _variational_func(
             self,
@@ -922,7 +925,7 @@ class SimplifiedTwoDesign(VariationalForm):
     ...     two_design.apply(params)
     ...     return qml.expval(qml.PauliZ(0))
 
-    >>> params = [np.random.randn(shape) for shape in two_design.num_params]
+    >>> params = [np.random.randn(*shape) for shape in two_design.num_params]
     >>> print(qml.draw(circ, expansion_strategy='device')(params))
     0: ──RY(0.19)──╭●──RY(0.37)────────────────╭●──RY(0.56)────────────────┤  <Z>
     1: ──RY(1.07)──╰Z──RY(-1.18)─╭●──RY(-1.30)─╰Z──RY(0.10)──╭●──RY(-0.55)─┤
