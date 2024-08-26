@@ -59,7 +59,8 @@ def _(x: Continuous, y: Continuous) -> Continuous:
         params=[x.params, y.params],
         batch_stats=[x.batch_stats, y.batch_stats],
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -77,7 +78,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -95,7 +97,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -108,7 +111,8 @@ def _(x: Continuous, y: Continuous) -> Continuous:
         params=[x.params, y.params],
         batch_stats=[x.batch_stats, y.batch_stats],
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -126,7 +130,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -144,7 +149,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -157,7 +163,8 @@ def _(x: Continuous, y: Continuous) -> Continuous:
         params=[x.params, y.params],
         batch_stats=[x.batch_stats, y.batch_stats],
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -175,7 +182,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -193,7 +201,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -206,7 +215,8 @@ def _(x: Continuous, y: Continuous) -> Continuous:
         params=[x.params, y.params],
         batch_stats=[x.batch_stats, y.batch_stats],
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -224,7 +234,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -237,7 +248,8 @@ def _(x: Continuous, y: Continuous) -> Continuous:
         params=[x.params, y.params],
         batch_stats=[x.batch_stats, y.batch_stats],
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -255,7 +267,8 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -273,5 +286,6 @@ def _(x: Continuous) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=field_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )

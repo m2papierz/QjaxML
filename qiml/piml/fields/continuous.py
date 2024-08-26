@@ -1,9 +1,9 @@
 from typing import Callable
-from typing import Optional
 
 import jax
 from flax import struct
 
+from qiml.core.modules import ModuleType
 from qiml.core.state import ModuleState
 from qiml.core.state import QuantumModuleState
 from qiml.core.parameters import ModuleParams
@@ -15,6 +15,16 @@ from qiml.piml._core import Field
 # pylint: disable=E1102
 # pylint: disable=E1101
 # pylint: disable=W0223
+
+
+@struct.dataclass
+class FunctionType:
+    """Module types map."""
+    FUNCTION: int = struct.field(default=-1, pytree_node=False)
+    C_MODULE: int = struct.field(
+        default=ModuleType.CLASSICAL, pytree_node=False)
+    H_MODULE: int = struct.field(
+        default=ModuleType.HYBRID, pytree_node=False)
 
 
 @struct.dataclass
@@ -42,14 +52,13 @@ class Continuous(Field):
 
     field_func: Callable = struct.field(pytree_node=False)
     domain: Domain = struct.field(pytree_node=False)
+    func_type: int = struct.field(pytree_node=False)
 
     @classmethod
     def from_function(
         cls,
         field_func: Callable,
-        domain: Domain,
-        params: Optional[ModuleParams] = None,
-        batch_stats: Optional[BatchStats] = None
+        domain: Domain
     ) -> "Continuous":
         """
         Creates a `Continuous` instance from a function.
@@ -60,10 +69,6 @@ class Continuous(Field):
             The function defining the field.
         domain : Domain
             The domain over which the field is defined.
-        params : Optional[ModuleParams]
-            Parameters associated with the function, default is None.
-        batch_stats : Optional[BatchStats]
-            Batch statistics associated with the function, default is None.
 
         Returns
         -------
@@ -71,10 +76,12 @@ class Continuous(Field):
             A new `Continuous` instance with the specified function and domain.
         """
         return cls(
-            params=params,
-            batch_stats=batch_stats,
+            params=None,
+            batch_stats=None,
             field_func=field_func,
-            domain=domain
+            domain=domain,
+            func_type=FunctionType.FUNCTION
+
         )
 
     @classmethod
@@ -109,7 +116,8 @@ class Continuous(Field):
             params=module_state.params,
             batch_stats=module_state.batch_stats,
             field_func=module_state.module,
-            domain=domain
+            domain=domain,
+            func_type=module_state.module_type
         )
 
     def on_grid(self) -> jax.Array:
@@ -171,8 +179,15 @@ class Continuous(Field):
         jax.Array
             The result of the field evaluation.
         """
-        field = self.field_func(
-            self.params, self.batch_stats, x, False)
+        if self.func_type == FunctionType.C_MODULE:
+            field = self.field_func(
+                self.params, self.batch_stats, x, False)
+        elif self.func_type == FunctionType.H_MODULE:
+            field = self.field_func(
+                self.params, self.batch_stats, x, False, False)
+        else:
+            field = self.field_func(
+                self.params, self.batch_stats, x)
 
         if isinstance(field, tuple):
             return field[0]
