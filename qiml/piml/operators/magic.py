@@ -4,8 +4,9 @@ from typing import Union
 import jax
 import jax.numpy as jnp
 
-from qiml.piml.fields import Continuous
 from qiml.piml._core import operator
+from qiml.piml.fields import Continuous
+from qiml.piml.fields import GridField
 
 
 def _combine_functions(
@@ -102,6 +103,27 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
     )
 
 
+@operator('__add__', GridField)
+def _(x: GridField, y: GridField) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x, y: x + y, x.values, y.values)
+    )
+
+
+@operator('__add__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x: x + y, x.values)
+    )
+
+
+@operator('__radd__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x: x + y, x.values)
+    )
+
+
 @operator('__sub__', Continuous)
 def _(x: Continuous, y: Continuous) -> Continuous:
     field_func = _combine_functions(
@@ -152,6 +174,25 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         domain=x.domain,
         func_type=x.func_type
     )
+
+
+@operator('__sub__', GridField)
+def _(x: GridField, y: GridField) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x: x - y, x.vaules, y.values)
+    )
+
+
+@operator('__sub__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x: x - y, x.vaules)
+    )
+
+
+@operator('__rsub__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]) -> GridField:
+    return (-x) + y
 
 
 @operator('__mul__', Continuous)
@@ -206,6 +247,27 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
     )
 
 
+@operator('__mul__', GridField)
+def _(x: GridField, y: GridField):
+    return x.update_values(
+        values=jax.tree_map(lambda x, y: x * y, x.values, y.values)
+    )
+
+
+@operator('__mul__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]):
+    return x.update_values(
+        values=jax.tree_map(lambda x: x * y, x.values)
+    )
+
+
+@operator('__rmul__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]):
+    return x.update_values(
+        values=jax.tree_map(lambda x: x * y, x.values)
+    )
+
+
 @operator('__pow__', Continuous)
 def _(x: Continuous, y: Continuous) -> Continuous:
     field_func = _combine_functions(
@@ -236,6 +298,20 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
         field_func=field_func,
         domain=x.domain,
         func_type=x.func_type
+    )
+
+
+@operator('__pow__', GridField)
+def _(x: GridField, y: GridField) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x, y: x ** y, x.values, y.values)
+    )
+
+
+@operator('__pow__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x: x ** y, x.values)
     )
 
 
@@ -272,6 +348,20 @@ def _(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
     )
 
 
+@operator('__truediv__', GridField)
+def _(x: GridField, y: GridField) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x, y: x / y, x.values, y.values)
+    )
+
+
+@operator('__truediv__', GridField)
+def _(x: GridField, y: Union[jax.Array, float]) -> GridField:
+    return x.update_values(
+        values=jax.tree_map(lambda x: x / y, x.values)
+    )
+
+
 @operator('__neg__', Continuous)
 def _(x: Continuous) -> Continuous:
     def field_func(*args):
@@ -288,4 +378,11 @@ def _(x: Continuous) -> Continuous:
         field_func=field_func,
         domain=x.domain,
         func_type=x.func_type
+    )
+
+
+@operator('__neg__', GridField)
+def _(x: GridField):
+    return x.update_values(
+        values=jax.tree_map(lambda x: -x, x.values)
     )
