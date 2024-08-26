@@ -1,5 +1,6 @@
 import inspect
 from typing import Callable
+from typing import Optional
 
 import jax
 import jax.numpy as jnp
@@ -16,6 +17,7 @@ from qiml.piml._core import Field
 
 # pylint: disable=E1102
 # pylint: disable=E1101
+# pylint: disable=E1136
 # pylint: disable=W0223
 
 
@@ -208,3 +210,155 @@ class Continuous(Field):
         if isinstance(field, tuple):
             return field[0]
         return field
+
+
+@struct.dataclass
+class GridField(Field):
+    """
+    A class representing a grid-based discretization of a field.
+
+    This class is used to manage fields that are discretized on a grid within
+    a specified domain. The field values are stored in a multi-dimensional
+    array, and the class provides methods to manipulate and access these
+    values, including support for batch or time dimensions.
+
+    Attributes
+    ----------
+    values : jax.Array
+        The array of field values defined on the grid points within the domain.
+    domain : Domain
+        The domain over which the field is defined.
+    """
+    values: jax.Array = struct.field(pytree_node=True)
+    domain: Domain = struct.field(pytree_node=False)
+
+    @property
+    def is_complex(self) -> bool:
+        """Return whether the field is complex."""
+        return (
+            self.values.dtype == jnp.complex64 or
+            self.values.dtype == jnp.complex128
+        )
+
+    @property
+    def dims(self):
+        """Return the dimension of the field."""
+        return self.values.shape[-1]
+
+    @classmethod
+    def from_grid(
+        cls,
+        values: jax.Array,
+        domain: Domain
+    ) -> "GridField":
+        """
+        Creates an OnGrid field from a grid of values.
+
+        Parameters
+        ----------
+        values : jax.Array
+            The grid of filed values.
+        domain : Domain
+            The domain over which the field is defined.
+
+        Returns
+        -------
+        GridField
+            A new `GridField` instance.
+        """
+        return cls(values=values, domain=domain)
+
+    @classmethod
+    def empty(
+        cls,
+        domain: Domain,
+        dims: Optional[int] = 1
+    ) -> "GridField":
+        """
+        Create an empty `GridField` with zero values. This method generates a
+        `GridField` object where all grid values are initialized to zero. The
+        shape of the grid is determined by the domain and the specified number
+        of dimensions.
+
+        Parameters
+        ----------
+        domain : Domain
+            The domain over which the field is defined.
+        dims : int, optional
+            The number of dimensions (e.g., fields or channels) to add to the
+            grid, default is 1.
+
+        Returns
+        -------
+        GridField
+            A `GridField` instance with all grid values set to zero.
+        """
+        return cls(
+            values=jnp.zeros(tuple(list(domain.N) + [dims])),
+            domain=domain
+        )
+
+    def on_grid(self):
+        """The field on the grid points of the domain."""
+        return self.values
+
+    def update_values(
+        self,
+        values
+    ) -> "GridField":
+        """
+        Replaces the parameters of the discretization with new ones.
+
+        Parameters
+        ----------
+        values : jax.Array
+            The new values of the field.
+
+        Returns
+        -------
+        OnGrid
+            A linear discretization with the new values.
+        """
+        return self.replace(values=values)
+
+    def __getitem__(self, idx: int) -> "GridField":
+        """
+        Return a specific field from the grid by indexing along the
+        leading dimensions.
+
+        This method allows to index into the `GridField` object when
+        there are leading batch or time dimensions present in the grid
+        values. Indexing is only supported if the grid has at least one
+        batch or time dimension.
+
+        Parameters
+        ----------
+        idx : int or tuple of ints
+            The index or indices used to select a specific field from the
+            leading batch or time dimensions.
+
+        Returns
+        -------
+        GridField
+            A new `GridField` instance corresponding to the indexed field.
+
+        Raises
+        ------
+        IndexError
+            If the grid does not have any leading batch or time dimensions,
+            and indexing is therefore not possible.
+
+        Examples
+        --------
+        >>> domain = Domain((16, 16))
+        >>> values = random.uniform(key, (10, 16, 1))
+        >>> grid_field = GridField(values, domain)
+        >>> print(grid_field[5].values.shape)
+        (16, 1)
+        """
+        if self.domain.ndim + 1 == len(self.values.shape):
+            raise IndexError(
+                "Indexing is only supported if the grid has at least "
+                "one batch or time dimension."
+            )
+        return self.replace(values=self.values[idx])
