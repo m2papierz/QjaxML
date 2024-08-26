@@ -1,3 +1,4 @@
+import inspect
 from typing import Callable
 
 import jax
@@ -75,6 +76,11 @@ class Continuous(Field):
         Continuous
             A new `Continuous` instance with the specified function and domain.
         """
+        # Ensure the function accepts exactly one argument named 'x'
+        func_params = inspect.signature(field_func).parameters
+        if len(func_params) != 1 or next(iter(func_params)) != 'x':
+            raise ValueError("The function's argument must be named 'x'.")
+
         return cls(
             params=None,
             batch_stats=None,
@@ -186,8 +192,7 @@ class Continuous(Field):
             field = self.field_func(
                 self.params, self.batch_stats, x, False, False)
         else:
-            field = self.field_func(
-                self.params, self.batch_stats, x)
+            field = self.field_func(x)
 
         if isinstance(field, tuple):
             return field[0]
