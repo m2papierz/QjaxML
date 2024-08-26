@@ -2,6 +2,7 @@ import inspect
 from typing import Callable
 
 import jax
+import jax.numpy as jnp
 from flax import struct
 
 from qiml.core.modules import ModuleType
@@ -54,6 +55,16 @@ class Continuous(Field):
     field_func: Callable = struct.field(pytree_node=False)
     domain: Domain = struct.field(pytree_node=False)
     func_type: int = struct.field(pytree_node=False)
+
+    @property
+    def is_complex(self) -> bool:
+        """Return whether the field is complex."""
+        return jnp.iscomplexobj(self(self.domain.origin))
+
+    @property
+    def dims(self):
+        """Return the dimension of the field."""
+        return jax.eval_shape(self, self.domain.origin).shape
 
     @classmethod
     def from_function(

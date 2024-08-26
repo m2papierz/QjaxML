@@ -4,7 +4,7 @@ import jax
 import jax.numpy as jnp
 
 from qiml.piml._core import dispatch
-from qiml.piml.fields.continuous import Continuous
+from qiml.piml.fields import Continuous
 
 
 @dispatch
