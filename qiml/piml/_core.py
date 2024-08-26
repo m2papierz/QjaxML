@@ -29,6 +29,28 @@ def operator(method_name: str = None, cls_name: type = None):
 
 @struct.dataclass
 class Field:
+    @property
+    def dims(self):
+        """Return the dimension of the field."""
+        raise NotImplementedError(
+            f"Not implemented for {self.__class__.__name__} field.")
+
+    @property
+    def is_complex(self) -> bool:
+        """Return whether the field is complex."""
+        raise NotImplementedError(
+            f"Not implemented for {self.__class__.__name__} field.")
+
+    @property
+    def is_real(self) -> bool:
+        """Return whether the field is real."""
+        return not self.is_complex
+
+    def on_grid(self):
+        """The field on the grid points of the domain."""
+        raise NotImplementedError(
+            f"Not implemented for {self.__class__.__name__} field.")
+
     def __add__(self, other):
         raise NotImplementedError(
             f"Function not implemented for {type(self)} and {type(other)}")
