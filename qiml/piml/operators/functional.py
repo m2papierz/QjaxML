@@ -2,6 +2,10 @@ import jax.numpy as jnp
 
 from qiml.piml._core import dispatch
 from qiml.piml.fields import Continuous
+from qiml.piml.fields import GridField
+
+# pylint: disable=E0102
+# flake8: noqa
 
 
 @dispatch
@@ -15,6 +19,8 @@ def compose(x: Continuous, y: object) -> Continuous:
     x : Continuous
         A `Continuous` field representing a field function that will be
         composed with another function.
+    y : object
+        Function that will be used for the composition.
 
     Returns
     -------
@@ -30,6 +36,27 @@ def compose(x: Continuous, y: object) -> Continuous:
         field_func=composed_func,
         domain=x.domain
     )
+
+
+@dispatch
+def compose(x: GridField, y: object) -> GridField:
+    """
+    Maps the given function over the values the `GridField`.
+
+    Parameters
+    ----------
+    x : GridField
+        A `GridField` field representing a field function that will be
+        composed with another function.
+    y : object
+        Function that will be used for the composition.
+
+    Returns
+    -------
+    GridField
+        A new `GridField` field with the composed function.
+    """
+    return x.update_values(y(x.values))
 
 
 @dispatch
@@ -83,4 +110,24 @@ def sum_over_dims(x: Continuous) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=sum_func
+    )
+
+@dispatch
+def sum_over_dims(x: GridField) -> GridField:
+    """
+    Sums the input field `x` over its last dimension.
+
+    Parameters
+    ----------
+    x : GridField
+        A `GridField` object representing the field to be summed over.
+
+    Returns
+    -------
+    GridField
+        A new `GridField` object with the field function that sums over
+        the last dimension.
+    """
+    return x.update_values(
+        values=jnp.sum(x.values, axis=-1, keepdims=True)
     )
