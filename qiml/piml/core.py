@@ -1,3 +1,7 @@
+"""
+Module providing core functionalities for the physics-informed machine learning
+module in QIML framework.
+"""
 from typing import Callable
 
 from plum import Dispatcher

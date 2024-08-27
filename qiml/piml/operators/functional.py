@@ -1,6 +1,9 @@
+"""
+Module providing functional operators fo piml module.
+"""
 import jax.numpy as jnp
 
-from qiml.piml._core import operator
+from qiml.piml.core import operator
 from qiml.piml.fields import Continuous
 from qiml.piml.fields import GridField
 

@@ -1,9 +1,12 @@
+"""
+Module providing differential operators fo piml module.
+"""
 from typing import Optional
 
 import jax
 import jax.numpy as jnp
 
-from qiml.piml._core import operator
+from qiml.piml.core import operator
 from qiml.piml.fields import Continuous
 
 

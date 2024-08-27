@@ -13,7 +13,7 @@ from qiml.core.parameters import ModuleParams
 from qiml.core.parameters import BatchStats
 
 from qiml.piml.domain import Domain
-from qiml.piml._core import Field
+from qiml.piml.core import Field
 
 # pylint: disable=E1102
 # pylint: disable=E1101
