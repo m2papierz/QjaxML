@@ -37,7 +37,8 @@ def compose(x: Continuous, y: object) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=composed_func,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
@@ -86,7 +87,8 @@ def shift_operator(x: Continuous, dx: object) -> Continuous:
         params=x.params,
         batch_stats=x.batch_stats,
         field_func=shifted_field,
-        domain=x.domain
+        domain=x.domain,
+        func_type=x.func_type
     )
 
 
