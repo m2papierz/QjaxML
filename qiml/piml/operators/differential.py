@@ -29,10 +29,13 @@ def derivative(u: Continuous, axis: Optional[int] = 0) -> Continuous:
         the specified axis.
     """
     if not isinstance(axis, int):
-        raise ValueError("Argument `axis` must be intiger.")
+        raise ValueError("Argument `axis` must be int.")
 
     def grad_func(*args):
         f_jac = jax.jacfwd(fun=u, argnums=(0,))
+
+        if len(args) == 1:
+            return jnp.expand_dims(f_jac(args)[0][0][axis], -1)
         return jnp.expand_dims(f_jac(args[2])[0][0][axis], -1)
 
     return u.update_field_and_params(
@@ -59,6 +62,9 @@ def gradient(u: Continuous) -> Continuous:
     """
     def grad_func(*args):
         f_jac = jax.jacfwd(fun=u, argnums=(0,))
+
+        if len(args) == 1:
+            return f_jac(args)[0][0]
         return f_jac(args[2])[0][0]
 
     return u.update_field_and_params(
@@ -85,6 +91,9 @@ def diag_jacobian(u: Continuous) -> Continuous:
     """
     def diag_func(*args):
         f_jac = jax.jacfwd(fun=u, argnums=(0,))
+
+        if len(args) == 1:
+            return jnp.diag(f_jac(args)[0])
         return jnp.diag(f_jac(args[2])[0])
 
     return u.update_field_and_params(
@@ -111,6 +120,9 @@ def laplacian(u: Continuous) -> Continuous:
     """
     def grad_func(*args):
         hessian = jax.hessian(fun=u, argnums=(0,))
+
+        if len(args) == 1:
+            return jnp.diag(hessian(args)[0][0][0])
         return jnp.diag(hessian(args[2])[0][0][0])
 
     return u.update_field_and_params(
