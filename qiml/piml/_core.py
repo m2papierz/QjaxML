@@ -53,43 +53,43 @@ class Field:
 
     def __add__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__add__ not implemented for {type(self)} and {type(other)}")
 
     def __radd__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__radd__ not implemented for {type(self)} and {type(other)}")
 
     def __sub__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__sub__ not implemented for {type(self)} and {type(other)}")
 
     def __rsub__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__rsub__ not implemented for {type(self)} and {type(other)}")
 
     def __mul__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__mul__ not implemented for {type(self)} and {type(other)}")
 
     def __rmul__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__rmul__ not implemented for {type(self)} and {type(other)}")
 
     def __pow__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__pow__ not implemented for {type(self)} and {type(other)}")
 
     def __rpow__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__rpow__ not implemented for {type(self)} and {type(other)}")
 
     def __truediv__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__truediv__ not implemented for {type(self)} and {type(other)}")
 
     def __rtruediv__(self, other):
         raise NotImplementedError(
-            f"Function not implemented for {type(self)} and {type(other)}")
+            f"__rtruediv__ not implemented for {type(self)} and {type(other)}")
 
     def __neg__(self):
-        raise NotImplementedError(f"Function not implemented for {type(self)}")
+        raise NotImplementedError(f"__neg__ not implemented for {type(self)}")
