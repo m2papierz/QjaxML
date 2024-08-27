@@ -216,7 +216,7 @@ def __mul__(x: Continuous, y: Continuous) -> Continuous:
 
 
 @operator.register('__mul__', Continuous)
-def __mul__(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
+def __mul__(x: Continuous, y: Union[jax.Array, float, int]) -> Continuous:
     def field_func(*args):
         field = x.field_func(args[0], args[1], *args[2:])
 
@@ -235,7 +235,7 @@ def __mul__(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
 
 
 @operator.register('__rmul__', Continuous)
-def __rmul__(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
+def __rmul__(x: Continuous, y: Union[jax.Array, float, int]) -> Continuous:
     def field_func(*args):
         field = x.field_func(args[0], args[1], *args[2:])
 
@@ -289,7 +289,7 @@ def __pow__(x: Continuous, y: Continuous) -> Continuous:
 
 
 @operator.register('__pow__', Continuous)
-def __pow__(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
+def __pow__(x: Continuous, y: Union[jax.Array, float, int]) -> Continuous:
     def field_func(*args):
         field = x.field_func(args[0], args[1], *args[2:])
 
@@ -336,7 +336,7 @@ def __truediv__(x: Continuous, y: Continuous) -> Continuous:
 
 
 @operator.register('__truediv__', Continuous)
-def __truediv__(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
+def __truediv__(x: Continuous, y: Union[jax.Array, float, int]) -> Continuous:
     def field_func(*args):
         field = x.field_func(args[0], args[1], *args[2:])
 
@@ -371,7 +371,7 @@ def __truediv__(x: GridField, y: Union[jax.Array, float]) -> GridField:
 @operator.register('__neg__', Continuous)
 def __neg__(x: Continuous) -> Continuous:
     def field_func(*args):
-        field = -x.field_func(args[0], args[1], *args[2:])
+        field = x.field_func(args[0], args[1], *args[2:])
 
         if isinstance(field, tuple):
             field = field[0]
