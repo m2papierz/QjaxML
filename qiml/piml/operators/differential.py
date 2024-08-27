@@ -3,11 +3,11 @@ from typing import Optional
 import jax
 import jax.numpy as jnp
 
-from qiml.piml._core import dispatch
+from qiml.piml._core import operator
 from qiml.piml.fields import Continuous
 
 
-@dispatch
+@operator
 def derivative(u: Continuous, axis: Optional[int] = 0) -> Continuous:
     """
     Compute the derivative of a continuous field along a specified axis.
@@ -39,7 +39,7 @@ def derivative(u: Continuous, axis: Optional[int] = 0) -> Continuous:
     )
 
 
-@dispatch
+@operator
 def gradient(u: Continuous) -> Continuous:
     """
     Compute the gradient of a continuous field.
@@ -65,7 +65,7 @@ def gradient(u: Continuous) -> Continuous:
     )
 
 
-@dispatch
+@operator
 def diag_jacobian(u: Continuous) -> Continuous:
     """
     Compute the diagonal of the Jacobian of a continuous field.
@@ -91,7 +91,7 @@ def diag_jacobian(u: Continuous) -> Continuous:
     )
 
 
-@dispatch
+@operator
 def laplacian(u: Continuous) -> Continuous:
     """
     Compute the Laplacian of a continuous field.

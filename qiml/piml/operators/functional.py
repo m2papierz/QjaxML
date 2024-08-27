@@ -1,6 +1,6 @@
 import jax.numpy as jnp
 
-from qiml.piml._core import dispatch
+from qiml.piml._core import operator
 from qiml.piml.fields import Continuous
 from qiml.piml.fields import GridField
 
@@ -8,7 +8,7 @@ from qiml.piml.fields import GridField
 # flake8: noqa
 
 
-@dispatch
+@operator
 def compose(x: Continuous, y: object) -> Continuous:
     """
     Composes a new field by applying the field `x` as an argument
@@ -38,7 +38,7 @@ def compose(x: Continuous, y: object) -> Continuous:
     )
 
 
-@dispatch
+@operator
 def compose(x: GridField, y: object) -> GridField:
     """
     Maps the given function over the values the `GridField`.
@@ -59,7 +59,7 @@ def compose(x: GridField, y: object) -> GridField:
     return x.update_values(y(x.values))
 
 
-@dispatch
+@operator
 def shift_operator(x: Continuous, dx: object) -> Continuous:
     """
     Shifts the input field `x` by a specified amount `dx`.
@@ -87,7 +87,7 @@ def shift_operator(x: Continuous, dx: object) -> Continuous:
     )
 
 
-@dispatch
+@operator
 def sum_over_dims(x: Continuous) -> Continuous:
     """
     Sums the input field `x` over its last dimension.
@@ -112,7 +112,7 @@ def sum_over_dims(x: Continuous) -> Continuous:
         field_func=sum_func
     )
 
-@dispatch
+@operator
 def sum_over_dims(x: GridField) -> GridField:
     """
     Sums the input field `x` over its last dimension.
