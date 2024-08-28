@@ -1,5 +1,5 @@
 """
-Pytests for Continuous filed class.
+Pytests for Continuous field class.
 """
 import pytest
 import optax
@@ -209,8 +209,10 @@ def test_pow(domain, c_state):
         module_state=c_state, domain=domain)
 
     # The filed has negative values, so there will appear nans
-    pow_result = jnp.nan_to_num((u1 ** u2).on_grid(), nan=0.0)
-    pow_expected = jnp.nan_to_num(jnp.power(u1.on_grid(), u2.on_grid()), nan=0.0)
+    pow_result = jnp.nan_to_num(
+        (u1 ** u2).on_grid(), nan=0.0)
+    pow_expected = jnp.nan_to_num(
+        jnp.power(u1.on_grid(), u2.on_grid()), nan=0.0)
 
     # Opeartion asserts
     assert jnp.all(pow_result == pow_expected)
@@ -255,7 +257,7 @@ def test_neg(domain, c_state):
 
 
 def test_compose(domain, c_state):
-    """Test composition with a simple function."""
+    """Test composition operator."""
     def simple_func(x):
         return x + 1.0
 
