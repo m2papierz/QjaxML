@@ -138,19 +138,19 @@ def __rpow__(x, y):
 @operator
 def __truediv__(x, y):
     raise NotImplementedError(
-        f"__mul__ not implemented for {type(x)} and {type(y)}")
+        f"__truediv__ not implemented for {type(x)} and {type(y)}")
 
 
 @operator
 def __rtruediv__(x, y):
     raise NotImplementedError(
-        f"__rmul__ not implemented for {type(x)} and {type(y)}")
+        f"__rtruediv__ not implemented for {type(x)} and {type(y)}")
 
 
 @operator
 def __neg__(x, y):
     raise NotImplementedError(
-        f"__rmul__ not implemented for {type(x)} and {type(y)}")
+        f"__neg__ not implemented for {type(x)} and {type(y)}")
 
 
 @struct.dataclass
