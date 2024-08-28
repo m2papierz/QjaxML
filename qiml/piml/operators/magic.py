@@ -112,21 +112,21 @@ def __radd__(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
 @operator.register('__add__', GridField)
 def __add__(x: GridField, y: GridField) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x, y: x + y, x.values, y.values)
+        values=jax.tree.map(lambda x, y: x + y, x.values, y.values)
     )
 
 
 @operator.register('__add__', GridField)
 def __add__(x: GridField, y: Union[jax.Array, float]) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x: x + y, x.values)
+        values=jax.tree.map(lambda x: x + y, x.values)
     )
 
 
 @operator.register('__radd__', GridField)
 def __radd__(x: GridField, y: Union[jax.Array, float]) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x: x + y, x.values)
+        values=jax.tree.map(lambda x: x + y, x.values)
     )
 
 
@@ -185,14 +185,14 @@ def __rsub__(x: Continuous, y: Union[jax.Array, float]) -> Continuous:
 @operator.register('__sub__', GridField)
 def __sub__(x: GridField, y: GridField) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x, y: x - y, x.values, y.values)
+        values=jax.tree.map(lambda x, y: x - y, x.values, y.values)
     )
 
 
 @operator.register('__sub__', GridField)
 def __sub__(x: GridField, y: Union[jax.Array, float]) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x: x - y, x.values)
+        values=jax.tree.map(lambda x: x - y, x.values)
     )
 
 
@@ -256,21 +256,21 @@ def __rmul__(x: Continuous, y: Union[jax.Array, float, int]) -> Continuous:
 @operator.register('__mul__', GridField)
 def __mul__(x: GridField, y: GridField):
     return x.update_values(
-        values=jax.tree_map(lambda x, y: x * y, x.values, y.values)
+        values=jax.tree.map(lambda x, y: x * y, x.values, y.values)
     )
 
 
 @operator.register('__mul__', GridField)
-def __mul__(x: GridField, y: Union[jax.Array, float]):
+def __mul__(x: GridField, y: Union[jax.Array, float, int]):
     return x.update_values(
-        values=jax.tree_map(lambda x: x * y, x.values)
+        values=jax.tree.map(lambda x: x * y, x.values)
     )
 
 
 @operator.register('__rmul__', GridField)
-def __rmul__(x: GridField, y: Union[jax.Array, float]):
+def __rmul__(x: GridField, y: Union[jax.Array, float, int]):
     return x.update_values(
-        values=jax.tree_map(lambda x: x * y, x.values)
+        values=jax.tree.map(lambda x: x * y, x.values)
     )
 
 
@@ -310,14 +310,14 @@ def __pow__(x: Continuous, y: Union[jax.Array, float, int]) -> Continuous:
 @operator.register('__pow__', GridField)
 def __pow__(x: GridField, y: GridField) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x, y: x ** y, x.values, y.values)
+        values=jax.tree.map(lambda x, y: x ** y, x.values, y.values)
     )
 
 
 @operator.register('__pow__', GridField)
-def __pow__(x: GridField, y: Union[jax.Array, float]) -> GridField:
+def __pow__(x: GridField, y: Union[jax.Array, float, int]) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x: x ** y, x.values)
+        values=jax.tree.map(lambda x: x ** y, x.values)
     )
 
 
@@ -357,14 +357,14 @@ def __truediv__(x: Continuous, y: Union[jax.Array, float, int]) -> Continuous:
 @operator.register('__truediv__', GridField)
 def __truediv__(x: GridField, y: GridField) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x, y: x / y, x.values, y.values)
+        values=jax.tree.map(lambda x, y: x / y, x.values, y.values)
     )
 
 
 @operator.register('__truediv__', GridField)
-def __truediv__(x: GridField, y: Union[jax.Array, float]) -> GridField:
+def __truediv__(x: GridField, y: Union[jax.Array, float, int]) -> GridField:
     return x.update_values(
-        values=jax.tree_map(lambda x: x / y, x.values)
+        values=jax.tree.map(lambda x: x / y, x.values)
     )
 
 
@@ -390,5 +390,5 @@ def __neg__(x: Continuous) -> Continuous:
 @operator.register('__neg__', GridField)
 def __neg__(x: GridField):
     return x.update_values(
-        values=jax.tree_map(lambda x: -x, x.values)
+        values=jax.tree.map(lambda x: -x, x.values)
     )
