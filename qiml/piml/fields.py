@@ -351,10 +351,10 @@ class GridField(Field):
         Examples
         --------
         >>> domain = Domain((16, 16))
-        >>> values = random.uniform(key, (10, 16, 1))
+        >>> values = random.uniform(key, (10, 16, 16, 1))
         >>> grid_field = GridField(values, domain)
         >>> print(grid_field[5].values.shape)
-        (16, 1)
+        (16, 16, 1)
         """
         if self.domain.ndim + 1 == len(self.values.shape):
             raise IndexError(
