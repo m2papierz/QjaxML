@@ -2,8 +2,6 @@
 Module providing classes representing classical, quantum and
 hybrid models.
 """
-from collections.abc import Callable
-from dataclasses import dataclass
 from itertools import chain
 
 from typing import Union
@@ -11,12 +9,13 @@ from typing import Any
 from typing import Optional
 from typing import Tuple
 from typing import List
+from typing import Callable
 
 import jax
 import jax.numpy as jnp
-from jax.tree_util import register_pytree_node_class
 
 import flax
+from flax import struct
 import pennylane as qml
 
 from qiml.core.parameters import ModuleParams
@@ -34,47 +33,19 @@ logger = Logger("modules.py")
 # pylint: disable=W0221
 
 
-@dataclass
+@struct.dataclass
 class IndexTracker:
     """Helper class for tracking HybridModule components indices."""
-    c_idx: int = 0
-    bs_idx: int = 0
+    c_idx: int = struct.field(default=0, pytree_node=False)
+    bs_idx: int = struct.field(default=0, pytree_node=False)
 
 
-@register_pytree_node_class
+@struct.dataclass
 class ModuleType:
-    """
-    Class for different types of models.
-
-    Attributes:
-    ----------
-    CLASSICAL : int
-        Represents a classical model type.
-    QUANTUM : int
-        Represents a quantum model type.
-    """
-    CLASSICAL: int = 0
-    QUANTUM: int = 1
-    HYBRID: int = 2
-
-    def tree_flatten(self):
-        """
-        Flatten the ModelType object into its constituent
-        data and metadata.
-        """
-        return [], {
-            'CLASSICAL': self.CLASSICAL,
-            'QUANTUM': self.QUANTUM,
-            'HYBRID': self.HYBRID
-        }
-
-    @classmethod
-    def tree_unflatten(cls, aux_data, children):
-        """
-        Reconstructs the ModelType object into its constituent
-        data and metadata.
-        """
-        return cls(*children, **aux_data)
+    """Module types map."""
+    CLASSICAL: int = struct.field(default=0, pytree_node=False)
+    QUANTUM: int = struct.field(default=1, pytree_node=False)
+    HYBRID: int = struct.field(default=2, pytree_node=False)
 
 
 class ClassicalModule:
@@ -623,7 +594,7 @@ class HybridModule:
                 c_updates.append(updates["batch_stats"])
 
             # Increment batch statistics index
-            indices.bs_idx += 1
+            indices = indices.replace(bs_idx=indices.bs_idx + 1)
 
         # Handle quantum module forward pass
         if module.module_type == ModuleType.QUANTUM:
@@ -643,7 +614,7 @@ class HybridModule:
                 output = jnp.transpose(output)
 
         # Increment component index
-        indices.c_idx += 1
+        indices = indices.replace(c_idx=indices.c_idx + 1)
 
         return output, c_updates, indices
 
