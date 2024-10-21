@@ -3,4 +3,5 @@ flax
 git+https://github.com/deepmind/jmp
 pennylane
 termcolor
+seaborn
 pytest
