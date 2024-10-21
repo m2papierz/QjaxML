@@ -13,8 +13,8 @@ import pennylane as qml
 from qjaxml.core.modules import QuantumModule
 from qjaxml.core.parameters import ModuleParams
 
-from qjaxml.qml.circ.ansatz import VariationalForm
-from qjaxml.qml.circ.data_encoding import FeatureMap
+from qjaxml.qcirc.ansatz import VariationalForm
+from qjaxml.qcirc.data_encoding import FeatureMap
 
 
 class QuantumDepthInfused(QuantumModule):

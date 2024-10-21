@@ -18,8 +18,8 @@ from qjaxml.utils.state_io import NO_PYTREE_LENGTH_BYTES
 from qjaxml.utils.state_io import save_state
 from qjaxml.utils.state_io import load_state
 
-from qjaxml.qml.circ.ansatz import TwoLocal
-from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.qcirc.ansatz import TwoLocal
+from qjaxml.qcirc.data_encoding import AngleEmbedding
 from qjaxml.models.classical.mlp import FullyConnected
 
 # pylint: disable=W0621

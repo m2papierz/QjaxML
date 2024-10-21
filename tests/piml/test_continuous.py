@@ -16,8 +16,8 @@ from qjaxml.core.state import QuantumModuleState
 from qjaxml.core.parameters import ModuleParams
 from qjaxml.core.parameters import BatchStats
 
-from qjaxml.qml.circ.ansatz import TwoLocal
-from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.qcirc.ansatz import TwoLocal
+from qjaxml.qcirc.data_encoding import AngleEmbedding
 from qjaxml.models.classical.mlp import FullyConnected
 
 from qjaxml.piml.domain import Domain

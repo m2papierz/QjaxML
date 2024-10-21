@@ -6,10 +6,10 @@ import pytest
 import numpy as np
 import pennylane as qml
 
-from qjaxml.qml.circ.ansatz import TwoLocal
-from qjaxml.qml.circ.ansatz import SimplifiedTwoDesign
-from qjaxml.qml.circ.data_encoding import AngleEmbedding
-from qjaxml.qml.circ.data_encoding import AmplitudeEmbedding
+from qjaxml.qcirc.ansatz import TwoLocal
+from qjaxml.qcirc.ansatz import SimplifiedTwoDesign
+from qjaxml.qcirc.data_encoding import AngleEmbedding
+from qjaxml.qcirc.data_encoding import AmplitudeEmbedding
 
 from qjaxml.core.modules import QuantumModule
 from qjaxml.core.state import QuantumModuleState

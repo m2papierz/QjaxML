@@ -6,7 +6,7 @@ from typing import Any
 from typing import List
 from typing import Union
 
-from qjaxml.qml.utils import get_controlled_gate
+from qjaxml.qcirc.utils import get_controlled_gate
 
 
 def _apply_linear(

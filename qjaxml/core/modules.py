@@ -22,10 +22,10 @@ from qjaxml.core.parameters import ModuleParams
 from qjaxml.core.parameters import BatchStats
 from qjaxml.core.parameters import Updates
 
-from qjaxml.qml.circ.ansatz import VariationalForm
-from qjaxml.qml.circ.data_encoding import FeatureMap
-from qjaxml.qml.circ.data_encoding import AmplitudeEmbedding
-from qjaxml.qml.circ.ansatz import SimplifiedTwoDesign
+from qjaxml.qcirc.ansatz import VariationalForm
+from qjaxml.qcirc.data_encoding import FeatureMap
+from qjaxml.qcirc.data_encoding import AmplitudeEmbedding
+from qjaxml.qcirc.ansatz import SimplifiedTwoDesign
 from qjaxml.utils.logging import Logger
 
 logger = Logger("modules.py")

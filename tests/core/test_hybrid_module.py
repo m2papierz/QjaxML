@@ -13,8 +13,8 @@ from qjaxml.core.state import HybridModuleState
 from qjaxml.core.parameters import Updates
 
 from qjaxml.models.classical.mlp import FullyConnected
-from qjaxml.qml.circ.ansatz import TwoLocal
-from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.qcirc.ansatz import TwoLocal
+from qjaxml.qcirc.data_encoding import AngleEmbedding
 from qjaxml.utils.mixed_precision import DEFAULT_AMP_POLICY
 
 # pylint: disable=W0621

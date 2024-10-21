@@ -29,7 +29,7 @@ from qjaxml.utils.mixed_precision import LossScale
 from qjaxml.utils.mixed_precision import set_amp_policy
 from qjaxml.utils.mixed_precision import DEFAULT_AMP_POLICY
 
-from qjaxml.qml.circ.ansatz import SimplifiedTwoDesign
+from qjaxml.qcirc.ansatz import SimplifiedTwoDesign
 
 # pylint: disable=E1101
 # pylint: disable=E1136
