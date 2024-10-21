@@ -14,10 +14,10 @@ import jax.numpy as jnp
 import pennylane as qml
 from pennylane.operation import Operator
 
-from qjaxml.qml.circ.entanglement import Entangler
-from qjaxml.qml.utils import validate_function_args
-from qjaxml.qml.utils import get_controlled_gate
-from qjaxml.qml.utils import get_func_from_operators
+from qjaxml.qcirc.entanglement import Entangler
+from qjaxml.qcirc.utils import validate_function_args
+from qjaxml.qcirc.utils import get_controlled_gate
+from qjaxml.qcirc.utils import get_func_from_operators
 
 
 class VariationalForm:

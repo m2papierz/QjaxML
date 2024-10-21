@@ -10,7 +10,7 @@ from qjaxml.qcirc.ansatz import Ansatz
 from qjaxml.qcirc.ansatz import TwoLocal
 from qjaxml.qcirc.ansatz import EfficientSU2
 from qjaxml.qcirc.ansatz import TreeTensor
-from qjaxml.qml.ansatz_optimization.tape import OperationsTape
+from qjaxml.qcirc.tape import OperationsTape
 
 # pylint: disable=W0212
 
