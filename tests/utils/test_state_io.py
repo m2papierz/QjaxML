@@ -58,7 +58,7 @@ def test_save_state(temp_dir, h_state):
     save_state(temp_dir, h_state, epoch=1)
 
     # Check if the expected file is created
-    expected_file = temp_dir / "HybridModule.1.qiml"
+    expected_file = temp_dir / "HybridModule.1.qjaxml"
     assert expected_file.exists()
 
     # Verify the contents of the file
@@ -96,7 +96,7 @@ def test_save_state_creates_directory(temp_dir, h_state):
     save_state(non_existent_dir, h_state, epoch=1)
 
     # Check if the directory and file were created
-    expected_file = non_existent_dir / "HybridModule.1.qiml"
+    expected_file = non_existent_dir / "HybridModule.1.qjaxml"
     assert expected_file.exists()
 
 

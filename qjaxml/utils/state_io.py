@@ -23,7 +23,7 @@ from qjaxml.utils.logging import Logger
 logger = Logger("state_io")
 
 NO_PYTREE_LENGTH_BYTES = 4
-STATES_MODULE = "qiml.core.state"
+STATES_MODULE = "qjaxml.core.state"
 
 
 def _get_filename(
@@ -31,7 +31,7 @@ def _get_filename(
     base_name: str,
     index: Optional[int] = None,
     saving: bool = False,
-    extension: Optional[str] = "qiml"
+    extension: Optional[str] = "qjaxml"
 ) -> str:
     """
     Generate a filename for saving or loading model states.
@@ -48,7 +48,7 @@ def _get_filename(
         If True, generates the next available filename for saving,
         by default False.
     extension : Optional[str], optional
-        The file extension, by default "qiml".
+        The file extension, by default "qjaxml".
 
     Returns
     -------
