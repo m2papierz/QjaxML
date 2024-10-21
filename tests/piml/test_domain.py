@@ -4,7 +4,7 @@ Pytests for Domain class.
 import jax
 import jax.numpy as jnp
 
-from qiml.piml.domain import Domain
+from qjaxml.piml.domain import Domain
 
 
 def test_domain_creation():

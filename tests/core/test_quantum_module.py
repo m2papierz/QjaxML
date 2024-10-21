@@ -6,13 +6,13 @@ import pytest
 import numpy as np
 import pennylane as qml
 
-from qiml.qml.circ.ansatz import TwoLocal
-from qiml.qml.circ.ansatz import SimplifiedTwoDesign
-from qiml.qml.circ.data_encoding import AngleEmbedding
-from qiml.qml.circ.data_encoding import AmplitudeEmbedding
+from qjaxml.qml.circ.ansatz import TwoLocal
+from qjaxml.qml.circ.ansatz import SimplifiedTwoDesign
+from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.qml.circ.data_encoding import AmplitudeEmbedding
 
-from qiml.core.modules import QuantumModule
-from qiml.core.state import QuantumModuleState
+from qjaxml.core.modules import QuantumModule
+from qjaxml.core.state import QuantumModuleState
 
 # pylint: disable=W0212
 

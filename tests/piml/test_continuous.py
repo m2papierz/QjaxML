@@ -5,29 +5,29 @@ import pytest
 import optax
 import jax.numpy as jnp
 
-from qiml.core.modules import HybridModule
-from qiml.core.modules import ClassicalModule
-from qiml.core.modules import QuantumModule
-from qiml.core.modules import ModuleType
+from qjaxml.core.modules import HybridModule
+from qjaxml.core.modules import ClassicalModule
+from qjaxml.core.modules import QuantumModule
+from qjaxml.core.modules import ModuleType
 
-from qiml.core.state import HybridModuleState
-from qiml.core.state import ClassicalModuleState
-from qiml.core.state import QuantumModuleState
-from qiml.core.parameters import ModuleParams
-from qiml.core.parameters import BatchStats
+from qjaxml.core.state import HybridModuleState
+from qjaxml.core.state import ClassicalModuleState
+from qjaxml.core.state import QuantumModuleState
+from qjaxml.core.parameters import ModuleParams
+from qjaxml.core.parameters import BatchStats
 
-from qiml.qml.circ.ansatz import TwoLocal
-from qiml.qml.circ.data_encoding import AngleEmbedding
-from qiml.models.classical.mlp import FullyConnected
+from qjaxml.qml.circ.ansatz import TwoLocal
+from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.models.classical.mlp import FullyConnected
 
-from qiml.piml.domain import Domain
-from qiml.piml.fields import Continuous
-from qiml.piml.fields import FunctionType
+from qjaxml.piml.domain import Domain
+from qjaxml.piml.fields import Continuous
+from qjaxml.piml.fields import FunctionType
 
-from qiml.piml.operators.functional import compose
-from qiml.piml.operators.functional import shift_operator
-from qiml.piml.operators.functional import sum_over_dims
-from qiml.piml.operators.differential import derivative
+from qjaxml.piml.operators.functional import compose
+from qjaxml.piml.operators.functional import shift_operator
+from qjaxml.piml.operators.functional import sum_over_dims
+from qjaxml.piml.operators.differential import derivative
 
 # pylint: disable=W0621
 # pylint: disable=C3001

@@ -6,11 +6,11 @@ import jax.numpy as jnp
 import numpy as np
 import pennylane as qml
 
-from qiml.qml.circ.ansatz import Ansatz
-from qiml.qml.circ.ansatz import TwoLocal
-from qiml.qml.circ.ansatz import EfficientSU2
-from qiml.qml.circ.ansatz import TreeTensor
-from qiml.qml.ansatz_optimization.tape import OperationsTape
+from qjaxml.qml.circ.ansatz import Ansatz
+from qjaxml.qml.circ.ansatz import TwoLocal
+from qjaxml.qml.circ.ansatz import EfficientSU2
+from qjaxml.qml.circ.ansatz import TreeTensor
+from qjaxml.qml.ansatz_optimization.tape import OperationsTape
 
 # pylint: disable=W0212
 

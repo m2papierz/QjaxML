@@ -4,10 +4,10 @@ Pytests of data encoding functionalities.
 import numpy as np
 import pennylane as qml
 
-from qiml.qml.circ.data_encoding import AngleEmbedding
-from qiml.qml.circ.data_encoding import AmplitudeEmbedding
-from qiml.qml.circ.data_encoding import IQPEmbedding
-from qiml.qml.circ.data_encoding import ZZFeatureMap
+from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.qml.circ.data_encoding import AmplitudeEmbedding
+from qjaxml.qml.circ.data_encoding import IQPEmbedding
+from qjaxml.qml.circ.data_encoding import ZZFeatureMap
 
 
 def test_angle_embedding():

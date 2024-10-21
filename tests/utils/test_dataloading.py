@@ -10,8 +10,8 @@ from jax.sharding import NamedSharding
 from jax.sharding import PartitionSpec as P
 import numpy as np
 
-from qiml.utils.dataloading import JaxDataset
-from qiml.utils.dataloading import JaxDataloader
+from qjaxml.utils.dataloading import JaxDataset
+from qjaxml.utils.dataloading import JaxDataloader
 
 
 def test_jax_dataset_initialization():

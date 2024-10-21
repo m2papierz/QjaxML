@@ -5,7 +5,7 @@ from collections import namedtuple
 
 import pytest
 import pennylane as qml
-from qiml.qml.circ.entanglement import Entangler
+from qjaxml.qml.circ.entanglement import Entangler
 
 
 PredefinedPatternTest = namedtuple(

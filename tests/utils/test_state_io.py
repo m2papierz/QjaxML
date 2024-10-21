@@ -7,20 +7,20 @@ from pathlib import Path
 import pytest
 import optax
 
-from qiml.core.modules import ClassicalModule
-from qiml.core.modules import QuantumModule
-from qiml.core.modules import HybridModule
+from qjaxml.core.modules import ClassicalModule
+from qjaxml.core.modules import QuantumModule
+from qjaxml.core.modules import HybridModule
 
-from qiml.core.state import QuantumModuleState
-from qiml.core.state import HybridModuleState
+from qjaxml.core.state import QuantumModuleState
+from qjaxml.core.state import HybridModuleState
 
-from qiml.utils.state_io import NO_PYTREE_LENGTH_BYTES
-from qiml.utils.state_io import save_state
-from qiml.utils.state_io import load_state
+from qjaxml.utils.state_io import NO_PYTREE_LENGTH_BYTES
+from qjaxml.utils.state_io import save_state
+from qjaxml.utils.state_io import load_state
 
-from qiml.qml.circ.ansatz import TwoLocal
-from qiml.qml.circ.data_encoding import AngleEmbedding
-from qiml.models.classical.mlp import FullyConnected
+from qjaxml.qml.circ.ansatz import TwoLocal
+from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.models.classical.mlp import FullyConnected
 
 # pylint: disable=W0621
 # pylint: disable=E1101

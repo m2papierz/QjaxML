@@ -4,11 +4,11 @@ Pytests for GridField class.
 import pytest
 
 import jax.numpy as jnp
-from qiml.piml.domain import Domain
-from qiml.piml.fields import GridField
+from qjaxml.piml.domain import Domain
+from qjaxml.piml.fields import GridField
 
-from qiml.piml.operators.functional import compose
-from qiml.piml.operators.functional import sum_over_dims
+from qjaxml.piml.operators.functional import compose
+from qjaxml.piml.operators.functional import sum_over_dims
 
 # pylint: disable=W0621
 # pylint: disable=E1101

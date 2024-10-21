@@ -1,1 +1,1 @@
-# QIML
+# QjaxML - Quantum Machine Learning using JAX

@@ -11,16 +11,16 @@ import jax
 import jax.numpy as jnp
 import pennylane as qml
 
-from qiml.qml.ansatz_optimization.metaheuristic import _domination
-from qiml.qml.ansatz_optimization.metaheuristic import _compute_fitness
-from qiml.qml.ansatz_optimization.tape import OperationsTape
+from qjaxml.qml.ansatz_optimization.metaheuristic import _domination
+from qjaxml.qml.ansatz_optimization.metaheuristic import _compute_fitness
+from qjaxml.qml.ansatz_optimization.tape import OperationsTape
 
-from qiml.qml.ansatz_optimization.serialization import serialize_tape
-from qiml.qml.ansatz_optimization.serialization import deserialize_tape
-from qiml.qml.ansatz_optimization.serialization import save_tapes
-from qiml.qml.ansatz_optimization.serialization import load_tapes
-from qiml.qml.ansatz_optimization.serialization import map_int_str
-from qiml.qml.ansatz_optimization.serialization import OP2STR
+from qjaxml.qml.ansatz_optimization.serialization import serialize_tape
+from qjaxml.qml.ansatz_optimization.serialization import deserialize_tape
+from qjaxml.qml.ansatz_optimization.serialization import save_tapes
+from qjaxml.qml.ansatz_optimization.serialization import load_tapes
+from qjaxml.qml.ansatz_optimization.serialization import map_int_str
+from qjaxml.qml.ansatz_optimization.serialization import OP2STR
 
 # pylint: disable=W0621
 # pylint: disable=W1114

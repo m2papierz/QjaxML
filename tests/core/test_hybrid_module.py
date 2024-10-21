@@ -6,16 +6,16 @@ import pytest
 import jax
 import jax.numpy as jnp
 
-from qiml.core.modules import QuantumModule
-from qiml.core.modules import ClassicalModule
-from qiml.core.modules import HybridModule
-from qiml.core.state import HybridModuleState
-from qiml.core.parameters import Updates
+from qjaxml.core.modules import QuantumModule
+from qjaxml.core.modules import ClassicalModule
+from qjaxml.core.modules import HybridModule
+from qjaxml.core.state import HybridModuleState
+from qjaxml.core.parameters import Updates
 
-from qiml.models.classical.mlp import FullyConnected
-from qiml.qml.circ.ansatz import TwoLocal
-from qiml.qml.circ.data_encoding import AngleEmbedding
-from qiml.utils.mixed_precision import DEFAULT_AMP_POLICY
+from qjaxml.models.classical.mlp import FullyConnected
+from qjaxml.qml.circ.ansatz import TwoLocal
+from qjaxml.qml.circ.data_encoding import AngleEmbedding
+from qjaxml.utils.mixed_precision import DEFAULT_AMP_POLICY
 
 # pylint: disable=W0621
 
