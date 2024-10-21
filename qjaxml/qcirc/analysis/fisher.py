@@ -323,8 +323,7 @@ class FisherInformationMatrix:
         """
         Plots the Fisher Information Matrix (FIM).
         """
-        norm_matrix = self.get_matrix(normalize=True)
-        sns.heatmap(norm_matrix, cmap="Greens", linewidths=0.8, annot=False)
+        sns.heatmap(self._fim, cmap="Greens", linewidths=0.8, annot=False)
         plt.show()
 
     def plot_spectrum(self) -> None:
