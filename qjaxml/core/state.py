@@ -340,7 +340,8 @@ class QuantumModuleState(ModuleState):
     @staticmethod
     def init_parameters(
         module: QuantumModule,
-        random_seed: int
+        random_seed: int,
+        dtype: jax.numpy.dtype = jnp.float32
     ) -> Tuple[ModuleParams, int]:
         """
         Initializes quantum model parameters.
@@ -351,6 +352,8 @@ class QuantumModuleState(ModuleState):
             Module containing the quantum model.
         random_seed : int
             Random seed for reproducibility.
+        dtype : jax.numpy.dtype, optional
+            The data type for parameter initialization, by default jnp.float32.
 
         Returns:
         --------
@@ -367,14 +370,14 @@ class QuantumModuleState(ModuleState):
             if isinstance(module._ansatz, SimplifiedTwoDesign):
                 init_rng = jax.random.PRNGKey(random_seed)
                 q_params.append([0.1 * jax.random.normal(
-                    init_rng, shape=shape, dtype=jnp.float32)
+                    init_rng, shape=shape, dtype=dtype)
                     for shape in shapes[0]
                 ])
             else:
                 for shape in shapes:
                     init_rng = jax.random.PRNGKey(random_seed)
                     q_params.append(0.1 * jax.random.normal(
-                        init_rng, shape=shape, dtype=jnp.float32)[0])
+                        init_rng, shape=shape, dtype=dtype)[0])
                     random_seed += 1
 
             q_params_list.append(q_params)
