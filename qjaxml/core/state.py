@@ -3,6 +3,7 @@ Module providing classes for handling quantum, calssical and hybrid
 modules parameters.
 """
 from typing import Union
+from typing import List
 from typing import Tuple
 
 import jmp
@@ -138,8 +139,8 @@ class ClassicalModuleState(ModuleState):
         params = amp_policy.cast_to_param(params)
         batch_stats = amp_policy.cast_to_param(batch_stats)
 
-        params = ModuleParams(params)
-        batch_stats = BatchStats(batch_stats)
+        params = ModuleParams().extend(params)
+        batch_stats = BatchStats().extend(batch_stats)
 
         return params, batch_stats
 
@@ -361,30 +362,29 @@ class QuantumModuleState(ModuleState):
             Initialized quantum model parameters and updated random seed.
         """
         depth, shapes = module.params_shape
+        q_params_list: List[jnp.ndarray] = []
 
-        q_params_list = []
         for _ in range(depth):
-            q_params = ModuleParams()
-
             # pylint: disable=W0212
             if isinstance(module._ansatz, SimplifiedTwoDesign):
                 init_rng = jax.random.PRNGKey(random_seed)
-                q_params.append([0.01 * jax.random.normal(
-                    init_rng, shape=shape, dtype=dtype)
+                params = tuple(
+                    0.01 * jax.random.normal(init_rng, shape, dtype)
                     for shape in shapes[0]
-                ])
+                )
+                q_params_list.extend(params)
             else:
                 for shape in shapes:
                     init_rng = jax.random.PRNGKey(random_seed)
-                    q_params.append(0.01 * jax.random.normal(
-                        init_rng, shape=shape, dtype=dtype)[0])
+                    q_params_list.extend(0.01 * jax.random.normal(
+                        init_rng, shape, dtype)
+                    )
                     random_seed += 1
 
-            q_params_list.append(q_params)
+        q_params = ModuleParams(
+            params=tuple(q_params_list))
 
-        if depth == 1:
-            return q_params_list[0], random_seed
-        return q_params_list, random_seed
+        return q_params, random_seed
 
     @classmethod
     def create(
@@ -409,8 +409,7 @@ class QuantumModuleState(ModuleState):
         """
         # Initialize the parameters
         params, random_seed = cls.init_parameters(
-            module=module,
-            random_seed=0)
+            module=module, random_seed=0)
 
         # Initiate the quantum parameters optimizer
         opt_state = optimizer.init(params)
@@ -575,17 +574,23 @@ class HybridModuleState(ModuleState):
         # Initiate classical module parameters
         if isinstance(module, ClassicalModule):
             c_params, stats = ClassicalModuleState.init_parameters(
-                module=module, random_seed=random_seed, amp_policy=amp_policy
+                module=module,
+                random_seed=random_seed,
+                amp_policy=amp_policy
             )
-            params.append(c_params)
-            batch_stats.append(stats)
+
+            params = params.extend(c_params)
+            batch_stats = batch_stats.extend(stats)
             random_seed += 1
 
         # Initiate qantum module parameters
         if isinstance(module, QuantumModule):
             q_params, _ = QuantumModuleState.init_parameters(
-                module=module, random_seed=random_seed)
-            params.append(q_params)
+                module=module,
+                random_seed=random_seed
+            )
+
+            params = params.extend(q_params)
             random_seed += 1
 
         return params, batch_stats, random_seed

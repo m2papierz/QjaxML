@@ -143,20 +143,20 @@ class ClassicalModule:
             if training:
                 c_out, updates = self.module.apply(
                     {
-                        'params': params.as_list(),
-                        'batch_stats': batch_stats.as_list()
+                        'params': params[0],
+                        'batch_stats': batch_stats[0]
                     },
                     x, train=training, mutable=['batch_stats'])
             else:
                 c_out = self.module.apply(
                     {
-                        'params': params.as_list(),
-                        'batch_stats': batch_stats.as_list()
+                        'params': params[0],
+                        'batch_stats': batch_stats[0]
                     },
                     x, train=training, mutable=False)
         else:
             c_out = self.module.apply(
-                {'params': params.as_list()}, x, train=training)
+                {'params': params[0]}, x, train=training)
 
         return jnp.array(c_out), updates
 
