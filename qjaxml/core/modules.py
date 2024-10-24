@@ -417,7 +417,7 @@ class QuantumModule:
         strategy = 'device' if device_expansion else 'gradient'
         print(qml.draw(
             qnode=draw_q_node,
-            expansion_strategy=strategy,
+            level=strategy,
             show_matrices=False)(aux_input, params)
         )
 

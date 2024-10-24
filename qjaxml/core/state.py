@@ -369,14 +369,14 @@ class QuantumModuleState(ModuleState):
             # pylint: disable=W0212
             if isinstance(module._ansatz, SimplifiedTwoDesign):
                 init_rng = jax.random.PRNGKey(random_seed)
-                q_params.append([0.1 * jax.random.normal(
+                q_params.append([0.01 * jax.random.normal(
                     init_rng, shape=shape, dtype=dtype)
                     for shape in shapes[0]
                 ])
             else:
                 for shape in shapes:
                     init_rng = jax.random.PRNGKey(random_seed)
-                    q_params.append(0.1 * jax.random.normal(
+                    q_params.append(0.01 * jax.random.normal(
                         init_rng, shape=shape, dtype=dtype)[0])
                     random_seed += 1
 
