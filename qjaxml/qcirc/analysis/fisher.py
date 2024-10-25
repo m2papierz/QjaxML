@@ -60,21 +60,27 @@ class FisherInformationMatrix:
         The data on which to compute the Fisher Information Matrix.
     jax_device : Optional[Device]
         The device on which to run the computations.
+    use_vmap : Optional[bool]
+        If True, use `vmap` to vectorize the computation, which is faster for
+        larger leading dimensions. If False, use a jax.lax.scan, which may be
+        faster for smaller leading dimensions.
     """
     def __init__(
         self,
         module: Union[QuantumModule, HybridModule],
         data: jax.Array,
-        jax_device: Optional[Device] = jax.devices("cuda")[0]
+        jax_device: Optional[Device] = jax.devices("cuda")[0],
+        use_vmap: Optional[bool] = True
     ) -> None:
         if isinstance(module, ClassicalModule):
             raise AttributeError(
-                "Fisher Information Matrix can only be  computed for "
-                "quantum modules and quantum components of hybrid modules."
+                "FIM can only be  computed for the quantum modules "
+                "or quantum components of the hybrid modules."
             )
 
         self._module = module
         self._device = jax_device
+        self._use_vmap = use_vmap
 
         # Put data to the target device
         self._data = jax.device_put(data, jax_device)
@@ -283,8 +289,7 @@ class FisherInformationMatrix:
 
     def _normalize_matrix(
         self,
-        matrix: jax.Array,
-        epsilon: jax.Array = jnp.array(1e-12)
+        matrix: jax.Array
     ) -> jax.Array:
         """
         Normalize the matrix using its Frobenius norm.
@@ -300,25 +305,40 @@ class FisherInformationMatrix:
             The normalized FIM.
         """
         fro_norm = jnp.linalg.norm(matrix, 'fro')
-        return matrix / (fro_norm + epsilon)
+        return matrix / (fro_norm + jnp.array(1e-12))
 
-    @partial(jax.jit, static_argnums=0)
     def _compute_fisher_matrices(self) -> jax.Array:
         """
-        Compute the Fisher Information Matrices for the entire dataset.
+        Compute the Fisher Information Matrices for the entire dataset, using
+        either vectorized or iterative computation based 'self._use_vmap'.
 
         Returns
         -------
         jax.Array
             The array of Fisher Information Matrices.
         """
-        # Vectorize the _fisher_matrix computation over dataset elements
-        fisher_matrix_vmap = jax.vmap(
-            self._fisher_matrix, in_axes=(0, None, None))
+        if self._use_vmap:
+            # Vectorize the _fisher_matrix computation over dataset elements
+            fisher_matrix_vmap = jax.vmap(
+                self._fisher_matrix, in_axes=(0, None, None))
+            # Compute FIM matrices in a vectorized manner
+            return fisher_matrix_vmap(
+                self._data, self._params, self._batch_stats)
 
-        # Compute FIM matrices for each parameter and dataset
-        return fisher_matrix_vmap(
-            self._data, self._params, self._batch_stats)
+        # Use loop for a more efficient loop over smaller leading dimensions
+        def compute_single_matrix(carry, inputs):
+            x, p, bs = inputs
+            matrix = self._fisher_matrix(x, p, bs)
+            return carry, matrix
+
+        # Initialize the scan with a None carry
+        _, matrices = jax.lax.scan(
+            compute_single_matrix,
+            None,
+            (self._data, self._params, self._batch_stats)
+        )
+
+        return matrices
 
     def plot_matrix(self) -> None:
         """
