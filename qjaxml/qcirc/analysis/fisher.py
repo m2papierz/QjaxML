@@ -125,8 +125,8 @@ class FisherInformationMatrix:
         """
         random_seed = 0
 
-        params = []
-        batch_stats = []
+        params = ModuleParams()
+        batch_stats = BatchStats()
         for _ in range(self._data.shape[0]):
             if self._module.module_type == ModuleType.QUANTUM:
                 _params, random_seed = QState.init_parameters(
@@ -134,18 +134,18 @@ class FisherInformationMatrix:
                     random_seed=random_seed,
                     dtype=jnp.float64
                 )
-                batch_stats.append(BatchStats(params=None))
+                batch_stats = batch_stats.extend(BatchStats(params=None))
             else:
                 _params, _batch_stats, random_seed = HState.init_parameters(
                     module=self._module,
                     random_seed=random_seed,
                     amp_policy=AMP_POLICY
                 )
-                batch_stats.append(_batch_stats)
-            params.append(_params)
+                batch_stats = batch_stats.extend(_batch_stats)
+            params = params.extend(_params)
 
-        params = jax.device_put(params, self._device)
-        batch_stats = jax.device_put(batch_stats, self._device)
+        params = jax.device_put(params.params, self._device)
+        batch_stats = jax.device_put(batch_stats.params, self._device)
 
         return params, batch_stats
 
@@ -174,13 +174,13 @@ class FisherInformationMatrix:
         """
         # Compute model output probabilities
         proba = self._module(
-            params=params,  x=x, return_probs=True)
+            params=params[0],  x=x, return_probs=True)
 
         # Compute derivatives of probabilities with respect
         # to model parameters
         proba_d = jax.jacfwd(
             self._module, argnums=(0,)
-        )(params, x, True)
+        )(params[0], x, True)
 
         # Ravel gradients and concatenate into a single array
         flat_grads, _ = jax.tree_util.tree_flatten(proba_d)
@@ -216,7 +216,7 @@ class FisherInformationMatrix:
         """
         # Compute model output probabilities
         proba, _ = self._module(
-            params=params,
+            params=params[0],
             batch_stats=batch_stats,
             x=x,
             c_training=False,
@@ -227,7 +227,7 @@ class FisherInformationMatrix:
         # to model parameters
         proba_d, _ = jax.jacfwd(
             self._module, argnums=(0,)
-        )(params, batch_stats, x, False, True)
+        )(params[0], batch_stats, x, False, True)
 
         # Ravel gradients and concatenate into a single array
         flat_grads, _ = jax.tree_util.tree_flatten(
@@ -302,6 +302,7 @@ class FisherInformationMatrix:
         fro_norm = jnp.linalg.norm(matrix, 'fro')
         return matrix / (fro_norm + epsilon)
 
+    @partial(jax.jit, static_argnums=0)
     def _compute_fisher_matrices(self) -> jax.Array:
         """
         Compute the Fisher Information Matrices for the entire dataset.
@@ -311,13 +312,13 @@ class FisherInformationMatrix:
         jax.Array
             The array of Fisher Information Matrices.
         """
-        # Compute FIM matrices for each parameters and datasets
-        return jnp.array([
-            self._fisher_matrix(x, p, bs)
-            for x, p, bs in zip(
-                self._data, self._params, self._batch_stats
-            )
-        ])
+        # Vectorize the _fisher_matrix computation over dataset elements
+        fisher_matrix_vmap = jax.vmap(
+            self._fisher_matrix, in_axes=(0, None, None))
+
+        # Compute FIM matrices for each parameter and dataset
+        return fisher_matrix_vmap(
+            self._data, self._params, self._batch_stats)
 
     def plot_matrix(self) -> None:
         """
