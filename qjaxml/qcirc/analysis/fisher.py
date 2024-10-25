@@ -62,8 +62,8 @@ class FisherInformationMatrix:
         The device on which to run the computations.
     use_vmap : Optional[bool]
         If True, use `vmap` to vectorize the computation, which is faster for
-        larger leading dimensions. If False, use a jax.lax.scan, which may be
-        faster for smaller leading dimensions.
+        larger leading dimensions. If False, use a python for loop, which may
+        be faster for smaller leading dimensions.
     """
     def __init__(
         self,
