@@ -1,8 +1,6 @@
 """
 Module providing Fisher Information Matrix functionalities.
 """
-from functools import partial
-
 from typing import Tuple
 from typing import Optional
 from typing import List
@@ -149,7 +147,6 @@ class FisherInformationMatrix:
 
         return params, batch_stats
 
-    @partial(jax.jit, static_argnums=0)
     def _compute_q_proba_and_grads(
         self,
         x: jax.Array,
@@ -188,7 +185,6 @@ class FisherInformationMatrix:
 
         return proba, proba_d
 
-    @partial(jax.jit, static_argnums=0)
     def _compute_h_proba_and_grads(
         self,
         x: jax.Array,
@@ -236,7 +232,6 @@ class FisherInformationMatrix:
 
         return proba, proba_d
 
-    @partial(jax.jit, static_argnums=0)
     def _fisher_matrix(
         self,
         x: jax.Array,
