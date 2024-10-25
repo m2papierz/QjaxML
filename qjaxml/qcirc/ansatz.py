@@ -142,9 +142,6 @@ class Ansatz(VariationalForm):
     skip_last_rotations : Optional[bool]
         If True, skips the rotation layer in the last repetition,
         default is False.
-    reps : Optional[int]
-        Number of repetitions of the variational function and entanglement
-        pattern, default is to 1.
 
     Example
     -------
@@ -292,9 +289,9 @@ class Ansatz(VariationalForm):
             )
 
         if self._skip_last_rotations:
-            block_params_n = int(self._get_num_params() / self._reps)
+            block_params_n = self._get_num_params() // self._reps
         else:
-            block_params_n = int(self._get_num_params() / (self._reps + 1))
+            block_params_n = self._get_num_params() // (self._reps + 1)
 
         for r in range(self._reps):
             params_subset = params[
@@ -303,9 +300,9 @@ class Ansatz(VariationalForm):
 
         if not self._skip_last_rotations:
             last_params_subset = params[
-                            self._reps * block_params_n:
-                            (self._reps + 1) * block_params_n
-                        ]
+                self._reps * block_params_n:
+                (self._reps + 1) * block_params_n
+            ]
             self._apply_rotation_layer(params=last_params_subset)
 
 
@@ -454,20 +451,21 @@ class TwoLocal(VariationalForm):
             )
 
         if self._skip_last_rotations:
-            block_params_n = int(self._get_num_params() / self._reps)
+            block_params_n = self._get_num_params() // self._reps
         else:
-            block_params_n = int(self._get_num_params() / (self._reps + 1))
+            block_params_n = self._get_num_params() // (self._reps + 1)
 
         for r in range(self._reps):
             params_subset = params[
-                r * block_params_n: (r + 1) * block_params_n]
+                r * block_params_n: (r + 1) * block_params_n
+            ]
             self._variational_func(params=params_subset)
 
         if not self._skip_last_rotations:
             last_params_subset = params[
-                            self._reps * block_params_n:
-                            (self._reps + 1) * block_params_n
-                        ]
+                self._reps * block_params_n:
+                (self._reps + 1) * block_params_n
+            ]
             self._apply_rotation_layer(params=last_params_subset)
 
 
