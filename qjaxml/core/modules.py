@@ -369,20 +369,33 @@ class QuantumModule:
         params : ModuleParams
             Parameters for the quantum circuit.
         """
-        # Apply feature map
-        if not self._data_reuploading:
-            self._feature_map.apply(features=x_data)
-
+        # Cache class attributes to local variables for faster access
+        feature_map = self._feature_map
+        ansatz = self._ansatz
+        data_reuploading = self._data_reuploading
         _, shapes = self.params_shape
-        for i in range(len(shapes)):
-            if self._data_reuploading:
-                self._feature_map.apply(features=x_data)
 
-            # Apply ansatz
-            if len(self._ansatz) > 1:
-                self._ansatz[i].apply(params=params[i])
-            else:
-                self._ansatz[0].apply(params=params[i])
+        num_layers = len(shapes)
+        num_ansatz = len(ansatz)
+
+        # Apply feature map once if data reuploading is disabled
+        if not data_reuploading:
+            feature_map.apply(features=x_data)
+
+        if num_ansatz > 1:
+            # Multiple ansatz layers
+            for i in range(num_layers):
+                if data_reuploading:
+                    feature_map.apply(features=x_data)
+                ansatz_layer = ansatz[i]
+                ansatz_layer.apply(params=params[i])
+        else:
+            # Single ansatz layer reused across all layers
+            single_ansatz = ansatz[0]
+            for i in range(num_layers):
+                if data_reuploading:
+                    feature_map.apply(features=x_data)
+                single_ansatz.apply(params=params[i])
 
     def draw_circuit(
         self,
