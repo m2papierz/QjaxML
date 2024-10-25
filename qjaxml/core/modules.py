@@ -280,8 +280,11 @@ class QuantumModule:
         self.num_measurements = num_measurements
         self.params_shape = self._set_params_shape(depth=1)
 
-        self.device = qml.device(
-            name="default.qubit", wires=self._num_qubits)
+        self._qnode = qml.qnode(
+            device=qml.device(
+                name="default.qubit", wires=self._num_qubits),
+            interface="jax"
+        )(self._quantum_circuit_wrapper)
 
     @property
     def name(self):
@@ -421,6 +424,48 @@ class QuantumModule:
             show_matrices=False)(aux_input, params)
         )
 
+    def _quantum_circuit_wrapper(
+        self,
+        params: ModuleParams,
+        x: jax.Array,
+        return_probs: Optional[bool] = False
+    ) -> Union[List, jax.Array]:
+        """
+        Executes the quantum circuit with the given parameters and input data.
+
+        This wrapper function is used as a QNode in PennyLane. It constructs
+        the quantum circuit, applies the feature map and ansatz, and returns
+        either expectation values or probability distributions based on the
+        `return_probs` flag.
+
+        Parameters
+        ----------
+        params : ModuleParams
+            Parameters for the quantum circuit.
+        x : jax.Array
+            Input data to the quantum circuit.
+        return_probs : bool
+            If True, returns the probability distribution of measurement
+            outcomes.
+
+        Returns
+        -------
+        Union[List, jax.Array]
+            - If `return_probs` is False, returns a list of expectation values.
+            - If `return_probs` is True, returns a JAX array of probability
+              distributions.
+        """
+        # Apply the quantum circuit
+        self.quantum_circuit(x_data=x, params=params)
+
+        # Return either expectation values or probabilities
+        if not return_probs:
+            return [
+                qml.expval(self._measurement_op(i))
+                for i in range(self.num_measurements)
+            ]
+        return qml.probs(wires=range(self._num_qubits))
+
     def forward_pass(
         self,
         params: ModuleParams,
@@ -429,41 +474,19 @@ class QuantumModule:
     ) -> jax.Array:
         """
         Performs a forward pass through the quantum model.
-
-        Parameters
-        ----------
-        params : ModuleParams
-            Parameters for the quantum circuit.
-        x : jax.Array
-            Input data to the quantum model.
-        return_probs : Optional[bool], by default False
-            Whether to return probabilities instead of expectation values.
-
-        Returns
-        -------
-        jax.Array
-            Output of the quantum model.
         """
-        @qml.qnode(device=self.device, interface="jax")
-        def _q_node():
-            self.quantum_circuit(params=params, x_data=x)
-
-            if not return_probs:
-                return [
-                    qml.expval(self._measurement_op(i))
-                    for i in range(self.num_measurements)
-                ]
-            else:
-                return qml.probs(wires=range(self._num_qubits))
-
-        return jnp.array(_q_node()).T
+        return jnp.array(self._qnode(
+            params=params,
+            x=x,
+            return_probs=return_probs
+        )).T
 
     def __call__(
         self,
         params: ModuleParams,
         x: jax.Array,
         return_probs: Optional[bool] = False
-    ):
+    ) -> jax.Array:
         """
         Execute a forward pass through the model.
         """
