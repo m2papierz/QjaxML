@@ -325,20 +325,13 @@ class FisherInformationMatrix:
             return fisher_matrix_vmap(
                 self._data, self._params, self._batch_stats)
 
-        # Use loop for a more efficient loop over smaller leading dimensions
-        def compute_single_matrix(carry, inputs):
-            x, p, bs = inputs
-            matrix = self._fisher_matrix(x, p, bs)
-            return carry, matrix
-
-        # Initialize the scan with a None carry
-        _, matrices = jax.lax.scan(
-            compute_single_matrix,
-            None,
-            (self._data, self._params.params, self._batch_stats.params)
-        )
-
-        return matrices
+        # Use a loop for smaller leading dimensions
+        return jnp.array([
+            self._fisher_matrix(x, p, bs)
+            for x, p, bs in zip(
+                self._data, self._params, self._batch_stats
+            )
+        ])
 
     def plot_matrix(self) -> None:
         """
