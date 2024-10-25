@@ -335,7 +335,7 @@ class FisherInformationMatrix:
         _, matrices = jax.lax.scan(
             compute_single_matrix,
             None,
-            (self._data, self._params, self._batch_stats)
+            (self._data, self._params.params, self._batch_stats.params)
         )
 
         return matrices
