@@ -60,17 +60,12 @@ class FisherInformationMatrix:
         The data on which to compute the Fisher Information Matrix.
     jax_device : Optional[Device]
         The device on which to run the computations.
-    use_vmap : Optional[bool]
-        If True, use `vmap` to vectorize the computation, which is faster for
-        larger leading dimensions. If False, use a python for loop, which may
-        be faster for smaller leading dimensions.
     """
     def __init__(
         self,
         module: Union[QuantumModule, HybridModule],
         data: jax.Array,
-        jax_device: Optional[Device] = jax.devices("cuda")[0],
-        use_vmap: Optional[bool] = True
+        jax_device: Optional[Device] = jax.devices("cuda")[0]
     ) -> None:
         if isinstance(module, ClassicalModule):
             raise AttributeError(
@@ -80,7 +75,6 @@ class FisherInformationMatrix:
 
         self._module = module
         self._device = jax_device
-        self._use_vmap = use_vmap
 
         # Put data to the target device
         self._data = jax.device_put(data, jax_device)
@@ -310,28 +304,20 @@ class FisherInformationMatrix:
     def _compute_fisher_matrices(self) -> jax.Array:
         """
         Compute the Fisher Information Matrices for the entire dataset, using
-        either vectorized or iterative computation based 'self._use_vmap'.
+        vectorized computation.
 
         Returns
         -------
         jax.Array
             The array of Fisher Information Matrices.
         """
-        if self._use_vmap:
-            # Vectorize the _fisher_matrix computation over dataset elements
-            fisher_matrix_vmap = jax.vmap(
-                self._fisher_matrix, in_axes=(0, None, None))
-            # Compute FIM matrices in a vectorized manner
-            return fisher_matrix_vmap(
-                self._data, self._params, self._batch_stats)
+        # Vectorize the _fisher_matrix computation over dataset elements
+        fisher_matrix_vmap = jax.vmap(
+            self._fisher_matrix, in_axes=(0, None, None))
 
-        # Use a loop for smaller leading dimensions
-        return jnp.array([
-            self._fisher_matrix(x, p, bs)
-            for x, p, bs in zip(
-                self._data, self._params, self._batch_stats
-            )
-        ])
+        # Compute FIM matrices in a vectorized manner
+        return fisher_matrix_vmap(
+            self._data, self._params, self._batch_stats)
 
     def plot_matrix(self) -> None:
         """
