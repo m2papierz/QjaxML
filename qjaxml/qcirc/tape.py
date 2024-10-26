@@ -1,25 +1,18 @@
 """
-Module providing helper class OperationsTape for ansatz SPEA algorithm.
+Module providing helper class OperationsTape for QuantAOpt.
 """
-from dataclasses import field
-from dataclasses import dataclass
-
-from typing import List
 from typing import Tuple
-from typing import Optional
 
 import numpy as np
-import pennylane as qml
-from pennylane.operation import Operator
-from pennylane.ops.op_math.controlled import ControlledOp
+from flax import struct
 
-OpTape = List[Tuple[Operator, List[int]]]
+OpTape = Tuple[Tuple[str, Tuple[int]]]
 
-R_GATES = (qml.RX, qml.RY, qml.RZ)
-C_GATES = (qml.CNOT, qml.CRX, qml.CRZ, qml.CRY)
+R_GATES = ('RX', 'RY', 'RZ')
+C_GATES = ('CNOT', 'CRX', 'CRZ', 'CRY')
 
 
-@dataclass
+@struct.dataclass
 class OperationsTape:
     """
     A class to represent a quantum operation tape for a given number of qubits.
@@ -32,9 +25,9 @@ class OperationsTape:
         The ratio of controlled gates to be used in the circuit,
         default is 0.35.
     r_gates_factor : Optional[float]
-        The factor to determine the number of rotation gates, default is 1.5.
+        The factor to determine the number of rotation gates, default is 2.0.
     mutation_rate : Optional[float]
-        The rate at which mutations occur in the tape, default is 0.15.
+        The rate at which mutations occur in the tape, default is 0.2.
     num_r_gates : Optional[int]
         The number of rotation gates in the circuit, default is 0.
     num_c_gates : Optional[int]
@@ -44,90 +37,113 @@ class OperationsTape:
     op_tape : Optional[OpTape]
         The list of operations in the circuit (default is an empty list).
     """
-    num_qubits: int
-    c_gates_ratio: Optional[float] = 0.35
-    r_gates_factor: Optional[float] = 1.5
-    mutation_rate: Optional[float] = 0.15
+    num_qubits: int = struct.field(pytree_node=False)
+    c_gates_ratio: float = struct.field(pytree_node=False, default=0.35)
+    r_gates_factor: float = struct.field(pytree_node=False, default=2.0)
+    mutation_rate: float = struct.field(pytree_node=False, default=0.2)
 
-    num_r_gates: Optional[int] = 0
-    num_c_gates: Optional[int] = 0
-    num_params: Optional[int] = 0
+    num_r_gates: int = struct.field(pytree_node=False, default=0)
+    num_c_gates: int = struct.field(pytree_node=False, default=0)
+    num_params: int = struct.field(pytree_node=False, default=0)
 
-    op_tape: Optional[OpTape] = field(default_factory=list)
+    op_tape: OpTape = struct.field(default_factory=tuple)
 
     def __post_init__(self):
         # Initialize random tape only if op_tape was not provided
         if not self.op_tape:
-            self.num_r_gates = int(np.ceil(
+            num_r_gates = int(np.ceil(
                 self.num_qubits * self.r_gates_factor))
-            self.op_tape = self._random_tape()
 
-    def _random_r_gate(self) -> Tuple[Operator, List[int]]:
+            # Generate random tape and get counts
+            op_tape, num_c_gates, num_params = self._random_tape(
+                num_r_gates=num_r_gates)
+
+            # Set the fields using object.__setattr__
+            object.__setattr__(self, 'num_r_gates', num_r_gates)
+            object.__setattr__(self, 'op_tape', op_tape)
+            object.__setattr__(self, 'num_c_gates', num_c_gates)
+            object.__setattr__(self, 'num_params', num_params)
+
+    def _random_r_gate(self) -> Tuple[str, Tuple[int]]:
         """
         Generates a random rotation gate with its target wire.
 
         Returns
         -------
-        Tuple[Operator, List[int]]
-            A tuple containing the rotation gate and a list with
+        Tuple[str, Tuple[int]]
+            A tuple containing the rotation gate name and a tuple with
             the target wire.
         """
-        gate = np.random.choice(R_GATES)
+        gate_name = np.random.choice(R_GATES)
         wire = np.random.randint(0, self.num_qubits)
-        return gate, [wire]
+        return gate_name, (wire,)
 
-    def _random_c_gate(self) -> Tuple[Operator, List[int]]:
+    def _random_c_gate(self) -> Tuple[str, Tuple[int, int]]:
         """
         Generates a random controlled gate with its target wires.
 
         Returns
         -------
-        Tuple[Operator, List[int]]
-            A tuple containing the controlled gate and a list with
+        Tuple[str, Tuple[int, int]]
+            A tuple containing the controlled gate name and a tuple with
             the target wires.
         """
-        gate = np.random.choice(C_GATES)
+        gate_name = np.random.choice(C_GATES)
         wires = np.random.choice(
             self.num_qubits, size=2, replace=False)
-        return gate, list(wires)
+        return gate_name, tuple(wires)
 
-    def _random_tape(self) -> OpTape:
+    def _random_tape(
+        self,
+        num_r_gates: int
+    ) -> Tuple[OpTape, int, int]:
         """
         Creates a random operation tape with the specified number
         of rotation and controlled gates.
 
+        Parameters
+        ----------
+        num_r_gates : int
+            The number of rotation gates to include in the tape.
+
         Returns
         -------
-        OpTape
-            A list of operations representing the random operation tape.
+        Tuple[OpTape, int, int]
+            A tuple containing the operation tape, number of controlled gates,
+            and number of parameters.
         """
         r_count = 0
-        op_tape = []
+        op_tape_list = []
+        num_c_gates = 0
+        num_params = 0
 
         # Generate a random layer with given number of rotations
-        while r_count < self.num_r_gates:
+        while r_count < num_r_gates:
             if np.random.rand() > self.c_gates_ratio:
                 # Apply a random rotation gate to a random wire
-                op_tape.append(self._random_r_gate())
-                self.num_params += 1
+                op_tape_list.append(self._random_r_gate())
+                num_params += 1
                 r_count += 1
             else:
                 # Apply a random controlled gate to random wires
-                op_tape.append(self._random_c_gate())
-                self.num_c_gates += 1
-                if op_tape[-1][0] != C_GATES[0]:
-                    self.num_params += 1
+                op_tape_list.append(self._random_c_gate())
+                num_c_gates += 1
+                if op_tape_list[-1][0] != 'CNOT':
+                    num_params += 1
 
-        # Add controlled gates at the and if no controlled
+        # Add controlled gates at the end if no controlled
         # gate appears in the circuit
-        if self.num_c_gates == 0:
+        if num_c_gates == 0:
             for _ in range(self.num_qubits - 1):
-                op_tape.append(self._random_c_gate())
-                self.num_c_gates += 1
-                if op_tape[-1][0] != C_GATES[0]:
-                    self.num_params += 1
+                op_tape_list.append(self._random_c_gate())
+                num_c_gates += 1
+                if op_tape_list[-1][0] != 'CNOT':
+                    num_params += 1
 
-        return op_tape
+        # Convert op_tape_list to tuple
+        op_tape = tuple(op_tape_list)
+
+        return op_tape, num_c_gates, num_params
 
     def mutate_tape(self) -> "OperationsTape":
         """
@@ -138,42 +154,67 @@ class OperationsTape:
         OperationsTape
             The mutated operations tape.
         """
+        num_ops = len(self.op_tape)
+        num_qubits = self.num_qubits
+        mutation_rate = self.mutation_rate
+
         # Precompute random values
         rands_mutation = np.random.rand(len(self.op_tape))
         rands_cgate = np.random.rand(len(self.op_tape))
 
+        # Convert op_tape to a list for mutation
+        new_op_tape = list(self.op_tape)
+        num_r_gates = self.num_r_gates
+        num_c_gates = self.num_c_gates
+
         # Randomly mutate
-        new_op_tape = self.op_tape
-        for i, (op, _) in enumerate(new_op_tape):
-            if rands_mutation[i] < self.mutation_rate:
-                if rands_cgate[i] < 0.5:
-                    if issubclass(op, ControlledOp):
+        for i in range(num_ops):
+            op_name, _ = new_op_tape[i]
+            rand_mut = rands_mutation[i]
+            rand_gate_type = rands_cgate[i]
+
+            if rand_mut < mutation_rate:
+                if rand_gate_type < 0.5:
+                    if op_name in C_GATES:
                         # Ensure that there is at least one controlled gate
-                        if self.num_c_gates - 1 == 0:
+                        if num_c_gates - 1 == 0:
                             continue
-                        self.num_r_gates += 1
-                        self.num_c_gates -= 1
+                        num_c_gates -= 1
+                        num_r_gates += 1
 
-                    # Replace the current gate with the new random r-gate
-                    new_op_tape[i] = self._random_r_gate()
+                    # Generate a random rotation gate
+                    new_op_name, new_wires = self._random_r_gate()
+                    new_op_tape[i] = (new_op_name, new_wires)
                 else:
-                    new_c_gate = self._random_c_gate()
-
-                    if not issubclass(op, ControlledOp):
-                        # Ensure no less of rotation gates than qubits
-                        if self.num_r_gates <= self.num_qubits:
+                    # Mutate to a controlled gate
+                    if op_name not in C_GATES:
+                        # Ensure rotation gates are not fewer than qubits
+                        if num_r_gates <= num_qubits:
                             continue
-                        self.num_r_gates -= 1
-                        self.num_c_gates += 1
+                        num_r_gates -= 1
+                        num_c_gates += 1
 
-                    # Replace the current gate with the new random c-gate
-                    new_op_tape[i] = new_c_gate
+                    # Generate a random controlled gate
+                    new_op_name, new_wires = self._random_c_gate()
+                    new_op_tape[i] = (new_op_name, new_wires)
 
-        # Return mutated tape
-        return self.from_op_list(
+        # Recalculate num_params based on the mutated tape
+        parametric_gates = R_GATES + ('CRX', 'CRY', 'CRZ')
+        num_params = sum(
+            1 for op_name, _ in new_op_tape
+            if op_name in parametric_gates
+        )
+
+        # Return a new OperationsTape instance with the mutated tape
+        return OperationsTape(
             num_qubits=self.num_qubits,
+            c_gates_ratio=self.c_gates_ratio,
+            r_gates_factor=self.r_gates_factor,
             mutation_rate=self.mutation_rate,
-            op_tape=new_op_tape
+            num_r_gates=num_r_gates,
+            num_c_gates=num_c_gates,
+            num_params=num_params,
+            op_tape=tuple(new_op_tape)
         )
 
     @classmethod
@@ -205,17 +246,16 @@ class OperationsTape:
         num_r_gates = 0
         num_c_gates = 0
 
-        # Calculate the parameters and gate numbers for the new
-        # set of operations
-        for op, _ in op_tape:
-            if not issubclass(op, ControlledOp):
+        # Calculate the parameters and gate numbers for the
+        # new set of operations
+        for op_name, _ in op_tape:
+            if op_name in R_GATES:
                 num_params += 1
                 num_r_gates += 1
-            else:
-                if not op == C_GATES[0]:
+            elif op_name in C_GATES:
+                if op_name != 'CNOT':
                     num_params += 1
                 num_c_gates += 1
-                continue
 
         # Create and return a new OperationsTape instance
         return cls(
@@ -224,5 +264,5 @@ class OperationsTape:
             num_r_gates=num_r_gates,
             num_c_gates=num_c_gates,
             num_params=num_params,
-            op_tape=op_tape
+            op_tape=tuple(op_tape)
         )

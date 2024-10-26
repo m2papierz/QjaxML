@@ -4,11 +4,23 @@ Module providing utilities for quantum circuit functionalities.
 import inspect
 from typing import Callable
 from typing import Tuple
-from typing import List
 
 import pennylane as qml
-from pennylane.operation import Operator
 from pennylane.ops.op_math.controlled import ControlledOp
+
+
+R_GATES = ('RX', 'RY', 'RZ')
+C_GATES = ('CNOT', 'CRX', 'CRZ', 'CRY')
+
+STR2OP = {
+    'RX': qml.RX,
+    'RY': qml.RY,
+    'RZ': qml.RZ,
+    'CNOT': qml.CNOT,
+    'CRX': qml.CRX,
+    'CRY': qml.CRY,
+    'CRZ': qml.CRZ,
+}
 
 
 def validate_function_args(
@@ -74,18 +86,18 @@ def get_controlled_gate(
 
 
 def get_func_from_operators(
-    op_list: List[Tuple[Operator, List[int]]]
+    op_tuple: Tuple[Tuple[str, Tuple[int]]]
 ) -> Callable:
     """
-    Create a variational function from a list of operators and their
+    Create a variational function from a tuple of operators and their
     corresponding wire indices. This function returns a callable that
     applies a sequence of quantum operators to a set of parameters.
 
     Parameters
     ----------
-    op_list : list of tuples
+    op_tuple : tuple of tuples
         A list where each tuple contains:
-            - An operator to be applied.
+            - An string representing the operator to be applied.
             - A single integer or a tuple of integers specifying the wires
               the operator acts on.
 
@@ -97,22 +109,24 @@ def get_func_from_operators(
 
     Examples
     --------
-    >>> operators = [(qml.RX, [0]), (qml.CNOT, [0, 1]), (qml.RY, [1])]
+    >>> operators = [('RX', [0]), ('CNOT, [0, 1]), ('RY, [1])]
     >>> params = [0.5, 1.0]
     >>> variational_func = get_variational_func_from_operators(operators)
     >>> variational_func(params)
     """
     def _variational_func(params):
         rot_counter = 0
-        for op, wires in op_list:
-            if not issubclass(op, ControlledOp):
-                op(params[rot_counter], wires=wires[0])
+        for op, wires in op_tuple:
+            operataor = STR2OP.get(op, None)
+
+            if op in R_GATES:
+                operataor(params[rot_counter], wires=wires[0])
                 rot_counter += 1
             else:
-                if not op == qml.CNOT:
-                    op(params[rot_counter], wires=wires)
+                if op != 'CNOT':
+                    operataor(params[rot_counter], wires=wires)
                     rot_counter += 1
                 else:
-                    op(wires=wires)
+                    operataor(wires=wires)
 
     return _variational_func

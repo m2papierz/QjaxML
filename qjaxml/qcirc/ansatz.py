@@ -12,7 +12,6 @@ from typing import Optional
 import jax
 import jax.numpy as jnp
 import pennylane as qml
-from pennylane.operation import Operator
 
 from qjaxml.qcirc.entanglement import Entangler
 from qjaxml.qcirc.utils import validate_function_args
@@ -181,7 +180,7 @@ class Ansatz(VariationalForm):
             self,
             n_qubits: int,
             num_params: int,
-            variational_form: Union[Callable, List[Tuple[Operator, List[int]]]],
+            variational_form: Union[Callable, Tuple[Tuple[str, Tuple[int]]]],
             entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
             controlled_gate: Optional[str] = 'CNOT',
             skip_last_rotations: Optional[bool] = False,
@@ -210,7 +209,7 @@ class Ansatz(VariationalForm):
 
         else:
             variational_func = get_func_from_operators(
-                op_list=variational_form
+                op_tuple=variational_form
             )
             skip_last_rotations = True
             self._entanglement = None
