@@ -109,7 +109,7 @@ def get_func_from_operators(
 
     Examples
     --------
-    >>> operators = [('RX', [0]), ('CNOT, [0, 1]), ('RY, [1])]
+    >>> operators = (('RX', [0]), ('CNOT, [0, 1]), ('RY, [1]))
     >>> params = [0.5, 1.0]
     >>> variational_func = get_variational_func_from_operators(operators)
     >>> variational_func(params)
