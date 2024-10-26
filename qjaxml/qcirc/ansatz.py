@@ -128,10 +128,10 @@ class Ansatz(VariationalForm):
         Number of qubits in the quantum circuit.
     num_params : int
         Number of parameters required by the variational function.
-    variational_form : Callable
+    variational_form : Union[Callable, Tuple[Tuple[str, Tuple[int]]]]
         User-defined variational form. It can be either a function that accept
-        a single argument 'params', or a list of operators with wires to apply
-        them to.
+        a single argument 'params', or a tuple of strings indicating the
+        operator with wires to apply it to.
     entanglement : Optional[Union[str, list[list[int]]]]
         Entanglement pattern to use. Can be a string (e.g., 'linear',
         'reverse_circular') or a list of lists of integers,
