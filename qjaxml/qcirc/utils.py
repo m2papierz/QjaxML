@@ -10,7 +10,6 @@ from pennylane.ops.op_math.controlled import ControlledOp
 
 
 R_GATES = ('RX', 'RY', 'RZ')
-C_GATES = ('CNOT', 'CRX', 'CRZ', 'CRY')
 
 STR2OP = {
     'RX': qml.RX,
@@ -83,6 +82,30 @@ def get_controlled_gate(
         raise ValueError(
             f"Invalid controlled gate type: {c_gate}."
         ) from e
+
+
+def params_n_from_operators(
+    op_tuple: Tuple[Tuple[str, Tuple[int]]]
+) -> int:
+    """
+    Count the total number of parameters from a tuple of quantum operators.
+
+    Parameters
+    ----------
+    op_tuple : Tuple[Tuple[str, Tuple[int]]]
+        A tuple of tuples, where each inner tuple contains:
+            - operator name (str)
+            - operator arguments (Tuple[int])
+
+    Returns
+    -------
+    params_num : int
+        The total number of parameters from the operators.
+    """
+    return sum(
+        1 for op, _ in op_tuple
+        if (op in R_GATES) or (op != 'CNOT')
+    )
 
 
 def get_func_from_operators(

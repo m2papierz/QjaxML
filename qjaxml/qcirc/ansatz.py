@@ -16,6 +16,7 @@ import pennylane as qml
 from qjaxml.qcirc.entanglement import Entangler
 from qjaxml.qcirc.utils import validate_function_args
 from qjaxml.qcirc.utils import get_controlled_gate
+from qjaxml.qcirc.utils import params_n_from_operators
 from qjaxml.qcirc.utils import get_func_from_operators
 
 
@@ -126,12 +127,12 @@ class Ansatz(VariationalForm):
     ----------
     n_qubits : int
         Number of qubits in the quantum circuit.
-    num_params : int
-        Number of parameters required by the variational function.
     variational_form : Union[Callable, Tuple[Tuple[str, Tuple[int]]]]
         User-defined variational form. It can be either a function that accept
         a single argument 'params', or a tuple of strings indicating the
         operator with wires to apply it to.
+    num_params : Optional[int]
+        Number of parameters required by the variational function.
     entanglement : Optional[Union[str, list[list[int]]]]
         Entanglement pattern to use. Can be a string (e.g., 'linear',
         'reverse_circular') or a list of lists of integers,
@@ -179,15 +180,13 @@ class Ansatz(VariationalForm):
     def __init__(
             self,
             n_qubits: int,
-            num_params: int,
             variational_form: Union[Callable, Tuple[Tuple[str, Tuple[int]]]],
+            num_params: Optional[int] = 0,
             entanglement: Optional[Union[str, list[list[int]]]] = 'linear',
             controlled_gate: Optional[str] = 'CNOT',
             skip_last_rotations: Optional[bool] = False,
             reps: Optional[int] = 1
     ):
-        self._num_params = num_params
-
         super().__init__(
             n_qubits=n_qubits,
             controlled_gate='CNOT',
@@ -199,8 +198,14 @@ class Ansatz(VariationalForm):
                 raise ValueError(
                     "The variational_func must accept 'params' as an argument."
                 )
-            variational_func = variational_form
 
+            if num_params == 0:
+                raise ValueError(
+                    "The number of Ansatz parameters needs to be provided."
+                )
+
+            variational_func = variational_form
+            self._num_params = num_params
             self._entanglement = Entangler(
                 n_qubits=n_qubits,
                 c_gate=controlled_gate,
@@ -209,10 +214,11 @@ class Ansatz(VariationalForm):
 
         else:
             variational_func = get_func_from_operators(
-                op_tuple=variational_form
-            )
-            skip_last_rotations = True
+                op_tuple=variational_form)
+            self.num_params = params_n_from_operators(
+                op_tuple=variational_form)
             self._entanglement = None
+            skip_last_rotations = True
 
         self._variational_function = variational_func
         self._skip_last_rotations = skip_last_rotations
