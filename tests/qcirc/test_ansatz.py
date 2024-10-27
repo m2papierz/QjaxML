@@ -10,7 +10,6 @@ from qjaxml.qcirc.ansatz import Ansatz
 from qjaxml.qcirc.ansatz import TwoLocal
 from qjaxml.qcirc.ansatz import EfficientSU2
 from qjaxml.qcirc.ansatz import TreeTensor
-from qjaxml.qcirc.tape import OperationsTape
 
 # pylint: disable=W0212
 
@@ -50,17 +49,28 @@ def test_ansatz_from_func():
 def test_ansatz_from_op_list():
     """Test the initialization of the Ansatz class."""
     n_qubits = 5
-    op_tape = OperationsTape(num_qubits=n_qubits)
-    dev = qml.device("default.qubit", wires=n_qubits)
+    op_tape = (
+        ('RX', (0,)),
+        ('CNOT', (0, 1)),
+        ('RY', (1,)),
+        ('CRZ', (0, 1)),
+        ('RY', (3,)),
+        ('RX', (1,)),
+        ('CRX', (2, 4)),
+        ('RX', (0,)),
+        ('CRZ', (1, 3)),
+        ('RX', (2,))
+    )
 
     ansatz = Ansatz(
         n_qubits=n_qubits,
-        num_params=op_tape.num_params,
-        variational_form=op_tape.op_tape,
+        variational_form=op_tape,
         skip_last_rotations=True
     )
 
     # Apply the ansatz to a circuit
+    dev = qml.device("default.qubit", wires=n_qubits)
+
     @qml.qnode(dev)
     def circuit(params):
         ansatz.apply(params)
