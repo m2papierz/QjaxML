@@ -215,7 +215,7 @@ class Ansatz(VariationalForm):
         else:
             variational_func = get_func_from_operators(
                 op_tuple=variational_form)
-            self.num_params = params_n_from_operators(
+            self._num_params = params_n_from_operators(
                 op_tuple=variational_form)
             self._entanglement = None
             skip_last_rotations = True
